@@ -11,8 +11,144 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Prepend de la capa 2D de fondo antes de convertir a geometria (S-13). */
-static gex_scene_status scene_apply_backdrop(gex_scene_level *scene);
+/* ------------------------------------------------------------------ */
+/* Capas de fondo: [backdrop][cielo][nivel]                            */
+/* ------------------------------------------------------------------ */
+
+/* Numero de triangulos que ocupan el prefijo de capas de `emit`. */
+static size_t scene_layer_prefix(const gex_scene_level *scene)
+{
+    size_t n = 0;
+
+    if (scene->backdrop_in_emit) {
+        n += scene->backdrop.count;
+    }
+    if (scene->sky_in_emit) {
+        n += scene->sky_layer.count;
+    }
+    return n;
+}
+
+/* Quita del frente de `emit` las capas ya prependidas (fondo y cielo), en
+ * cualquier orden en que esten, y renumera `seq`/cuenta las pasadas de niebla.
+ * Las capas ocupan siempre las primeras posiciones porque son lo unico que se
+ * prepende. */
+static void scene_strip_layers(gex_scene_level *scene)
+{
+    size_t n, i;
+
+    if (!scene->backdrop_in_emit && !scene->sky_in_emit) {
+        return;
+    }
+    n = scene_layer_prefix(scene);
+    scene->backdrop_in_emit = 0;
+    scene->sky_in_emit = 0;
+    if (!scene->emit_loaded) {
+        return;
+    }
+    if (n == 0 || n > scene->emit.count) {
+        return;
+    }
+    memmove(scene->emit.tris, scene->emit.tris + n,
+            (scene->emit.count - n) * sizeof(*scene->emit.tris));
+    scene->emit.count -= n;
+    scene->emit.fog_pass_count = 0;
+    for (i = 0; i < scene->emit.count; i++) {
+        scene->emit.tris[i].seq = (uint32_t)i;
+        if (scene->emit.tris[i].flags & GEX_EMIT_F_FOG_PASS) {
+            scene->emit.fog_pass_count++;
+        }
+    }
+}
+
+/* Reconstruye la capa de cielo del fotograma con la ultima matriz de emision.
+ * Sin banco, en vista diagnostica o con el cielo desactivado deja la capa
+ * vacia; `stats.sky_triangles` se pone a cero. */
+static gex_scene_status scene_sky_rebuild(gex_scene_level *scene)
+{
+    gex_sky_status sst;
+
+    if (scene->sky_layer_loaded) {
+        gex_emit_output_free(&scene->sky_layer);
+        scene->sky_layer_loaded = 0;
+    }
+    scene->stats.sky_triangles = 0;
+    scene->stats.sky_skipped = 0;
+    if (!scene->sky_loaded || scene->sky.panel_count == 0) {
+        return GEX_SCENE_OK;
+    }
+    scene->stats.sky_panels = scene->sky.panel_count;
+    scene->stats.sky_textures = scene->sky.texture_count;
+    if (!scene->sky_enabled || !scene->stats.camera_mode ||
+        !scene->emit_matrix_valid) {
+        return GEX_SCENE_OK;
+    }
+    sst = gex_sky_emit(&scene->sky, &scene->emit_matrix, &scene->sky_layer);
+    if (sst != GEX_SKY_OK) {
+        return (sst == GEX_SKY_ERR_NOMEM) ? GEX_SCENE_ERR_NOMEM
+                                          : GEX_SCENE_ERR_EMIT;
+    }
+    scene->sky_layer_loaded = 1;
+    scene->stats.sky_triangles = scene->sky_layer.count;
+    /* Poligonos del banco que no llegaron a comando: paneles ocultos,
+     * punteros UV nulos, recorte de profundidad o descarte de pantalla. */
+    if (scene->sky.polygon_total >= scene->sky_layer.count) {
+        scene->stats.sky_skipped =
+            scene->sky.polygon_total - scene->sky_layer.count;
+    }
+    return GEX_SCENE_OK;
+}
+
+/* Aplica las capas en el orden de dibujo: primero el cielo y despues el fondo
+ * de diagnostico, de modo que el array quede [backdrop][cielo][nivel]. El
+ * pipeline no tiene depth buffer: manda el orden. */
+static gex_scene_status scene_apply_layers(gex_scene_level *scene)
+{
+    if (!scene->emit_loaded) {
+        return GEX_SCENE_ERR_ARG;
+    }
+    scene_strip_layers(scene);
+    if (scene->sky_enabled && scene->sky_layer_loaded &&
+        scene->sky_layer.count > 0 && scene->stats.camera_mode) {
+        if (gex_emit_output_prepend(&scene->emit, &scene->sky_layer) !=
+            GEX_EMIT_OK) {
+            return GEX_SCENE_ERR_NOMEM;
+        }
+        scene->sky_in_emit = 1;
+    }
+    if (scene->backdrop_loaded && scene->backdrop.count > 0) {
+        if (gex_emit_output_prepend(&scene->emit, &scene->backdrop) !=
+            GEX_EMIT_OK) {
+            return GEX_SCENE_ERR_NOMEM;
+        }
+        scene->backdrop_in_emit = 1;
+    }
+    return GEX_SCENE_OK;
+}
+
+/* Carga el banco de cielo de la imagen ya montada. Un banco ausente (cuenta 0)
+ * o malformado no invalida el nivel: la escena se queda sin cielo. */
+static gex_scene_status scene_load_sky(gex_scene_level *scene)
+{
+    gex_sky_status sst;
+
+    if (!scene->container_loaded) {
+        return GEX_SCENE_ERR_ARG;
+    }
+    sst = gex_sky_load(scene->container.image, scene->container.image_size,
+                       &scene->sky);
+    if (sst != GEX_SKY_OK) {
+        memset(&scene->sky, 0, sizeof(scene->sky));
+        scene->sky_loaded = 0;
+        return GEX_SCENE_OK;
+    }
+    scene->sky_loaded = 1;
+    scene->sky_enabled = 1;
+    scene->stats.sky_panels = scene->sky.panel_count;
+    scene->stats.sky_textures = scene->sky.texture_count;
+    return GEX_SCENE_OK;
+}
+
 
 void gex_scene_background_rgba(float out[4])
 {
@@ -299,6 +435,12 @@ gex_scene_status gex_scene_level_load(gex_scene_level *scene, const char *path)
     scene->stats.descriptor_vertices = scene->level.descriptor.vertex_count;
     scene->stats.descriptor_polygons = scene->level.descriptor.polygon_count;
 
+    /* 2b. Cielo BG del nivel (lista de paneles de la cabecera). Un banco
+     *     ausente o malformado no invalida el nivel: la escena se queda sin
+     *     cielo. Se carga antes de emitir porque la capa se proyecta con la
+     *     matriz del fotograma. */
+    (void)scene_load_sky(scene);
+
     /* 3. Recorrido del BSP. La vista diagnóstica no tiene cámara del juego:
      *    se recorren todas las hojas (predicado y `cam_ctx` nulos), que es
      *    el comportamiento histórico de este modo. El modo con cámara usa
@@ -337,6 +479,7 @@ gex_scene_status gex_scene_level_load(gex_scene_level *scene, const char *path)
             }
             scene->emit_loaded = 1;
             scene->backdrop_in_emit = 0;
+            scene->sky_in_emit = 0;
             scene_box_add(&box, &scene->emit);
             if (round < 3) {
                 scene_frame_view(&mat, &box);
@@ -353,7 +496,7 @@ gex_scene_status gex_scene_level_load(gex_scene_level *scene, const char *path)
     /* 5. Conversión a vértices e índices. */
     scene_apply_blend(scene);
     {
-        gex_scene_status bdst = scene_apply_backdrop(scene);
+        gex_scene_status bdst = scene_apply_layers(scene);
         if (bdst != GEX_SCENE_OK) {
             return bdst;
         }
@@ -433,6 +576,7 @@ static gex_scene_status scene_emit_with_camera(gex_scene_level *scene,
     }
     scene->emit_loaded = 1;
     scene->backdrop_in_emit = 0;
+    scene->sky_in_emit = 0;
     scene->stats.triangles = scene->emit.count;
     scene->stats.fog_triangles = scene->emit.fog_pass_count;
     scene->stats.view_cx = mat.cx;
@@ -445,6 +589,10 @@ static gex_scene_status scene_emit_with_camera(gex_scene_level *scene,
     scene->stats.emit_t[2] = mat.t[2];
     scene->stats.proj_focal = mat.focal;
     scene->stats.proj_near_z = mat.near_z;
+    /* Matriz del fotograma: el cielo BG se proyecta con ella (misma vista
+     * que el nivel, igual que el pase de fondo original). */
+    scene->emit_matrix = mat;
+    scene->emit_matrix_valid = 1;
 
     /* 4. Conversion a vertices e indices. */
     if (scene->geometry_loaded) {
@@ -453,7 +601,13 @@ static gex_scene_status scene_emit_with_camera(gex_scene_level *scene,
     }
     scene_apply_blend(scene);
     {
-        gex_scene_status bdst = scene_apply_backdrop(scene);
+        gex_scene_status sst = scene_sky_rebuild(scene);
+        if (sst != GEX_SCENE_OK) {
+            return sst;
+        }
+    }
+    {
+        gex_scene_status bdst = scene_apply_layers(scene);
         if (bdst != GEX_SCENE_OK) {
             return bdst;
         }
@@ -527,11 +681,11 @@ gex_scene_status gex_scene_level_add_menu(gex_scene_level *scene, int selected)
          * desempate LIFO del original deja el panel detrás de los polígonos
          * del nivel que comparten clave.
          *
-         * La capa 2D de fondo (si la hay) ocupa las primeras posiciones y no
-         * entra en el ordenado: con `z = 0` su clave es la mínima y quedaría
-         * la última, es decir delante de la escena. Se ordena solo el tramo
-         * del nivel. */
-        size_t bg = scene->backdrop_in_emit ? scene->backdrop.count : 0u;
+         * La capa 2D de fondo (si la hay) y el cielo ocupan las primeras
+         * posiciones y no entran en el ordenado: con `z = 0` su clave es la
+         * mínima y quedarían las últimas, es decir delante de la escena. Se
+         * ordena solo el tramo del nivel. */
+        size_t bg = scene_layer_prefix(scene);
         gex_emit_status sst;
 
         if (bg > scene->emit.count) {
@@ -558,7 +712,7 @@ gex_scene_status gex_scene_level_add_menu(gex_scene_level *scene, int selected)
      * llamada es idempotente y vuelve a marcar los del nivel. */
     scene_apply_blend(scene);
     {
-        gex_scene_status bdst = scene_apply_backdrop(scene);
+        gex_scene_status bdst = scene_apply_layers(scene);
         if (bdst != GEX_SCENE_OK) {
             return bdst;
         }
@@ -568,7 +722,13 @@ gex_scene_status gex_scene_level_add_menu(gex_scene_level *scene, int selected)
         return GEX_SCENE_ERR_GEOMETRY;
     }
     scene->geometry_loaded = 1;
-    scene->stats.triangles = scene->emit.count;
+    /* `stats.triangles` mide el nivel (y el menu), no las capas de fondo:
+     * el cielo y el backdrop se cuentan aparte. */
+    {
+        size_t layers = scene_layer_prefix(scene);
+        scene->stats.triangles =
+            scene->emit.count >= layers ? scene->emit.count - layers : 0u;
+    }
     scene->stats.vertices = scene->geometry.vertex_count;
     scene->stats.indices = scene->geometry.index_count;
     return GEX_SCENE_OK;
@@ -603,6 +763,9 @@ gex_scene_status gex_scene_level_load_camera(gex_scene_level *scene,
     scene->level_loaded = 1;
     scene->stats.descriptor_vertices = scene->level.descriptor.vertex_count;
     scene->stats.descriptor_polygons = scene->level.descriptor.polygon_count;
+
+    /* Cielo BG: se carga antes de la primera emision. */
+    (void)scene_load_sky(scene);
 
     st = scene_emit_with_camera(scene, cam);
     if (st != GEX_SCENE_OK) {
@@ -641,6 +804,9 @@ gex_scene_status gex_scene_level_load_camera_path(gex_scene_level *scene,
     scene->level_loaded = 1;
     scene->stats.descriptor_vertices = scene->level.descriptor.vertex_count;
     scene->stats.descriptor_polygons = scene->level.descriptor.polygon_count;
+
+    /* Cielo BG: se carga antes de la primera emision. */
+    (void)scene_load_sky(scene);
 
     /* 2. Trayectoria de camara del propio nivel: la cadena de punteros
      *    documentada (0x5FC -> actor -> entidad -> objeto -> registros). */
@@ -902,7 +1068,7 @@ gex_scene_status gex_scene_level_set_alpha_textures(gex_scene_level *scene,
     gex_geometry_free(&scene->geometry);
     scene->geometry_loaded = 0;
     {
-        gex_scene_status bdst = scene_apply_backdrop(scene);
+        gex_scene_status bdst = scene_apply_layers(scene);
         if (bdst != GEX_SCENE_OK) {
             return bdst;
         }
@@ -918,59 +1084,6 @@ gex_scene_status gex_scene_level_set_alpha_textures(gex_scene_level *scene,
     return GEX_SCENE_OK;
 }
 
-static gex_scene_status scene_apply_backdrop(gex_scene_level *scene)
-{
-    if (!scene->backdrop_loaded || scene->backdrop.count == 0) {
-        return GEX_SCENE_OK;
-    }
-    if (!scene->emit_loaded) {
-        return GEX_SCENE_ERR_ARG;
-    }
-    /* Ya esta delante: no se duplica (add_menu y set_alpha_textures trabajan
-     * sobre la emision del fotograma, que puede llevarlo ya). */
-    if (scene->backdrop_in_emit) {
-        return GEX_SCENE_OK;
-    }
-    /* El fondo va delante: el pipeline no tiene depth buffer y dibuja en el
-     * orden del array. No se ordena: el llamante ya ha dejado el orden final
-     * (el menu, si lo hay, se anade despues). */
-    if (gex_emit_output_prepend(&scene->emit, &scene->backdrop) != GEX_EMIT_OK) {
-        return GEX_SCENE_ERR_NOMEM;
-    }
-    scene->backdrop_in_emit = 1;
-    return GEX_SCENE_OK;
-}
-
-/* Quita del frente de `emit` la capa de fondo ya prependida, si la hay. La capa
- * ocupa siempre las primeras `backdrop.count` posiciones porque es lo unico que
- * se prepende. */
-static void scene_strip_backdrop(gex_scene_level *scene)
-{
-    size_t n, i;
-
-    if (!scene->backdrop_in_emit) {
-        return;
-    }
-    scene->backdrop_in_emit = 0;
-    if (!scene->emit_loaded) {
-        return;
-    }
-    n = scene->backdrop.count;
-    if (n == 0 || n > scene->emit.count) {
-        return;
-    }
-    memmove(scene->emit.tris, scene->emit.tris + n,
-            (scene->emit.count - n) * sizeof(*scene->emit.tris));
-    scene->emit.count -= n;
-    scene->emit.fog_pass_count = 0;
-    for (i = 0; i < scene->emit.count; i++) {
-        scene->emit.tris[i].seq = (uint32_t)i;
-        if (scene->emit.tris[i].flags & GEX_EMIT_F_FOG_PASS) {
-            scene->emit.fog_pass_count++;
-        }
-    }
-}
-
 gex_scene_status gex_scene_level_set_backdrop(gex_scene_level *scene,
                                               const gex_emit_output *backdrop)
 {
@@ -980,14 +1093,22 @@ gex_scene_status gex_scene_level_set_backdrop(gex_scene_level *scene,
         return GEX_SCENE_ERR_ARG;
     }
     if (backdrop == NULL || backdrop->count == 0) {
-        scene_strip_backdrop(scene);
         if (scene->backdrop_loaded) {
             gex_emit_output_free(&scene->backdrop);
             scene->backdrop_loaded = 0;
         }
+        /* S-15: quitar el fondo no puede llevarse el cielo por delante. Se
+         * reconstruye el prefijo de capas, que ahora solo contiene el cielo. */
+        if (scene->emit_loaded) {
+            if (scene_apply_layers(scene) != GEX_SCENE_OK) {
+                return GEX_SCENE_ERR_NOMEM;
+            }
+        } else {
+            scene_strip_layers(scene);
+        }
         return GEX_SCENE_OK;
     }
-    scene_strip_backdrop(scene);
+    scene_strip_layers(scene);
     if (scene->backdrop_loaded) {
         gex_emit_output_free(&scene->backdrop);
         scene->backdrop_loaded = 0;
@@ -1003,7 +1124,7 @@ gex_scene_status gex_scene_level_set_backdrop(gex_scene_level *scene,
     if (!scene->emit_loaded) {
         return GEX_SCENE_OK;
     }
-    if (scene_apply_backdrop(scene) != GEX_SCENE_OK) {
+    if (scene_apply_layers(scene) != GEX_SCENE_OK) {
         return GEX_SCENE_ERR_NOMEM;
     }
     if (scene->geometry_loaded) {
@@ -1019,6 +1140,47 @@ gex_scene_status gex_scene_level_set_backdrop(gex_scene_level *scene,
         scene->stats.vertices = scene->geometry.vertex_count;
         scene->stats.indices = scene->geometry.index_count;
     }
+    return GEX_SCENE_OK;
+}
+
+gex_scene_status gex_scene_level_set_sky(gex_scene_level *scene, int enabled)
+{
+    gex_scene_status sst;
+    gex_geom_status gst;
+
+    if (scene == NULL || !scene->loaded) {
+        return GEX_SCENE_ERR_ARG;
+    }
+    if (enabled != 0 && (!scene->sky_loaded || scene->sky.panel_count == 0u)) {
+        return GEX_SCENE_ERR_ARG;
+    }
+    scene->sky_enabled = enabled ? 1 : 0;
+    if (!scene->emit_loaded) {
+        return GEX_SCENE_OK;
+    }
+
+    scene_strip_layers(scene);
+    sst = scene_sky_rebuild(scene);
+    if (sst != GEX_SCENE_OK) {
+        return sst;
+    }
+    sst = scene_apply_layers(scene);
+    if (sst != GEX_SCENE_OK) {
+        return sst;
+    }
+    if (!scene->geometry_loaded) {
+        return GEX_SCENE_OK;
+    }
+    gex_geometry_free(&scene->geometry);
+    scene->geometry_loaded = 0;
+    gst = gex_geometry_build(&scene->emit, &scene->geometry);
+    if (gst != GEX_GEOM_OK) {
+        return GEX_SCENE_ERR_GEOMETRY;
+    }
+    scene->geometry_loaded = 1;
+    scene->stats.vertices = scene->geometry.vertex_count;
+    scene->stats.indices = scene->geometry.index_count;
+    scene->stats.skipped_clipped = scene->geometry.skipped_clipped;
     return GEX_SCENE_OK;
 }
 
@@ -1039,6 +1201,15 @@ void gex_scene_level_free(gex_scene_level *scene)
         gex_emit_output_free(&scene->backdrop);
         scene->backdrop_loaded = 0;
     }
+    if (scene->sky_layer_loaded) {
+        gex_emit_output_free(&scene->sky_layer);
+        scene->sky_layer_loaded = 0;
+    }
+    memset(&scene->sky, 0, sizeof(scene->sky));
+    scene->sky_loaded = 0;
+    scene->sky_in_emit = 0;
+    scene->sky_enabled = 0;
+    scene->emit_matrix_valid = 0;
     scene->backdrop_in_emit = 0;
     if (scene->leaves_loaded) {
         gex_bsp_walk_free(&scene->leaves);

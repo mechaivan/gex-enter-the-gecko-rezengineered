@@ -1,3 +1,75 @@
+## 2026-11-28 - 0.0.0 - S-15: el cielo original de MAP7 se dibuja en el renderer DX11
+
+**Sintoma y metodo.** S-14 dejo el cielo **localizado** (lista BG de 16 paneles en
+la cabecera del `.DFX`) pero fuera del port; el menu seguia con un degradado
+aproximado. S-15 lo **integra** en `gex_scene_level` y lo valida con ejecucion
+real en GPU. No se ha re-investigado el formato ni la cadena del emisor: se parte
+del contrato cerrado en S-14 y solo se resuelven los dos datos que faltaban para
+emitir.
+
+**La matriz de emision, confirmada.** `FUN_0040172B` llama a
+`FUN_004013A0(*(param_2 + 0x70), ...)`; `param_2` es la camara y `*(param_2+0x70)`
+es el byte `0xE0`, la **misma matriz de emision que usa el nivel** (`cam+0xE0`).
+`FUN_004013A0` lee sus 9 `int16` y las traslaciones `+0x14/+0x18/+0x1C` con `>>4`,
+que equivalen a los `emit_t` del port ya en valor final. El cielo se proyecta con
+la matriz del fotograma **tal cual**, sin escalas extra.
+
+**Vertices absolutos.** Los vertices del banco son coordenadas del nivel
+(x de -21 903 a 21 344, y de -21 515 a 21 612, z de -4 516 a 7 326); la posicion
+del panel (+-16 000) y el radio son datos de **culling**, no un desplazamiento.
+Sumarlos duplicaba la distancia y sacaba el cielo de la escena.
+
+**Implementacion.** Nuevo modulo portable `port/include/gex/sky.h` +
+`port/src/scene/sky.c`: carga y valida el banco (cuenta <= 64 paneles, tablas
+dentro de la imagen, indices y punteros UV acotados; cuenta 0 = nivel sin cielo,
+como AZTEC16), emite **un comando por triangulo** en orden del banco con
+`gex_emit_project`, color medido `0x25808080`, `opcode 0x24` y mezcla opaca, y
+recoge las texturas usadas. Descarta el triangulo si un vertice lleva recorte por
+profundidad y aplica el descarte de pantalla del original (solo si los tres
+vertices quedan fuera por el mismo lado); los que cruzan el borde se emiten y los
+recorta el rasterizador. `gex_scene_level` gana un sistema de **capas**:
+`[fondo diagnostico][cielo][nivel ordenado][rotulos]`, con
+`gex_scene_level_set_sky`, `scene_layer_prefix`/`scene_strip_layers`/
+`scene_apply_layers` y contadores nuevos (`sky_triangles`, `sky_skipped`,
+`sky_panels`, `sky_textures`); `triangles` sigue midiendo solo el nivel. El menu
+ordena solo el tramo del nivel. CLI: `--no-sky` retira la capa; `--backdrop
+gradient` queda como diagnostico **detras** del cielo y ya no puede ocultarlo.
+El atlas sube a **512 entradas** (16 392 B de constant buffer) para cubrir 231
+del vuelo + 41 del cielo + 8 del menu = 280.
+
+**Datos emitidos (MAP7).** 16 paneles, 48 poligonos por panel (**768
+triangulos**), 35 vertices, ningun panel oculto, radios 8 747..8 871 y las **41
+texturas** `325..365`, todas usadas. El sol (`350..363`) esta en los paneles 4 y 8
+(los que miran a `+X`). No se han inventado quads, celdas ni animaciones: los 7
+paneles con topologia distinta se dibujan con sus triangulos verificados.
+
+**Verificacion.** `build.ps1 test` completo en verde; `test_sky` (nuevo) aporta
+**530 comprobaciones** (banco sintetico, panel oculto, descartes por profundidad y
+pantalla, errores de formato y rango, banco real de MAP7, emision con la matriz de
+referencia del fotograma 0 y con una camara sintetica al sol, AZTEC16 sin BG).
+`test_scene_level` (14 902) y `test_camera_path_scene` (2 907) se adaptan al
+prefijo del cielo; la pose final pasa de 65 a **89** texturas distintas.
+`gexloop.exe` dibuja MAP7 con DX11 en GPU: **20** triangulos de cielo en el
+fotograma 0, maximo **184** en el 57, **80** en la pose final (428) y el sol
+emitido en 2-4 triangulos durante el vuelo (maximo 16 en el 210, 14 en el 428,
+tapado por la sala). Capturas revisadas: cielo morado del atardecer con
+estrellas, sin huecos, e identico con `--backdrop gradient` detras (no asoma).
+
+**Alcance.** No se toca ningun ejecutable, asset ni fichero de la instalacion
+original: todo se lee en copia. ByteMatch **no registra correspondencias**: `sky.c`
+es una reimplementacion portable en C11, no una reconstruccion byte a byte; el
+informe sigue en 0,00 %. El panel de progreso mantiene la barra principal en
+**10% (1/10)**, porque el hito 2 sigue parcial; MAP7 sube de 9/15 a **10/15
+(67%)** al cerrar el fondo real. Nuevo informe:
+`docs/reports/scene/S15_MAP7_SKY_IMPLEMENTATION.md`. El repositorio mantiene un
+unico `README.md` en espanol con resumen en ingles; no se crea un `README_ES.md`
+duplicado.
+
+**Pendiente.** Orden de celdas de los 7 paneles especiales; origen de las
+estrellas (se ven, salen de los propios tiles, pero no se ha aislado la malla);
+guirnalda de luces; encuadre exacto del menu; `u16` auxiliares del registro UV y
+chromakey del original, ambos sin confirmar.
+
 ## 2026-11-23 — Organización de documentación técnica\n\n- Movidos los informes U1, S1–S3 y R4 desde la raíz a `docs/reports/`, agrupados por línea de investigación.\n- Movidas las auditorías documentales y de parches a `docs/audits/`.\n- Añadido un índice técnico y actualizado el README para mantener una entrada clara.\n- Se conservan íntegros los contenidos y el historial Git; no se modifica código, assets ni datos del usuario.\n\n## 2026-11-23 — Barra de progreso hacia la primera build jugable DX11
 
 - Añadida una barra principal al dashboard con hitos verificables hasta la primera build jugable.

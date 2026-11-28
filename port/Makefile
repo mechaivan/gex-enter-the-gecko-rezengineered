@@ -48,8 +48,8 @@ GEOMETRY_SRC := src/geometry/geometry.c
 GEOMETRY_HDR := include/gex/geometry.h
 SHAPES_SRC := src/geometry/geometry_shapes.c
 SHAPES_HDR := include/gex/geometry_shapes.h
-SCENE_SRC := src/scene/scene_level.c
-SCENE_HDR := include/gex/scene_level.h
+SCENE_SRC := src/scene/scene_level.c src/scene/sky.c
+SCENE_HDR := include/gex/scene_level.h include/gex/sky.h
 INPUT_SRC := src/input/key_state.c
 INPUT_HDR := include/gex/input/key_state.h
 RENDER_SRC := src/render/null_renderer.c
@@ -123,7 +123,10 @@ $(BUILD)/test_i4_app: tests/test_app.c $(APP_SRC) $(INPUT_SRC) $(RENDER_SRC) $(C
 $(BUILD)/sagplay: tools/sagplay.c $(AUDIO_SRC) $(SAG_SRC) $(AUDIO_HDR) $(SAG_HDR) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ tools/sagplay.c $(AUDIO_SRC) $(SAG_SRC) $(LDLIBS)
 
-test: $(BUILD)/test_sag $(BUILD)/test_camera $(BUILD)/test_camera_path $(BUILD)/test_camera_path_scene $(BUILD)/test_camera_path_tsv $(BUILD)/test_bsp $(BUILD)/test_level_emit $(BUILD)/test_geometry $(BUILD)/test_geometry_shapes $(BUILD)/test_scene_level $(BUILD)/test_vfx $(BUILD)/test_adpcm $(BUILD)/test_audio $(BUILD)/test_frame $(BUILD)/test_input $(BUILD)/test_i4_app
+$(BUILD)/test_sky: tests/test_sky.c src/scene/sky.c $(EMIT_SRC) include/gex/sky.h $(EMIT_HDR) | $(BUILD)
+	$(CC) $(CFLAGS) -o $@ tests/test_sky.c src/scene/sky.c $(EMIT_SRC) $(LDLIBS)
+
+test: $(BUILD)/test_sag $(BUILD)/test_camera $(BUILD)/test_camera_path $(BUILD)/test_camera_path_scene $(BUILD)/test_camera_path_tsv $(BUILD)/test_bsp $(BUILD)/test_level_emit $(BUILD)/test_geometry $(BUILD)/test_geometry_shapes $(BUILD)/test_scene_level $(BUILD)/test_sky $(BUILD)/test_vfx $(BUILD)/test_adpcm $(BUILD)/test_audio $(BUILD)/test_frame $(BUILD)/test_input $(BUILD)/test_i4_app
 	./$(BUILD)/test_sag
 	./$(BUILD)/test_camera
 	./$(BUILD)/test_camera_path
@@ -134,6 +137,7 @@ test: $(BUILD)/test_sag $(BUILD)/test_camera $(BUILD)/test_camera_path $(BUILD)/
 	./$(BUILD)/test_geometry
 	./$(BUILD)/test_geometry_shapes
 	./$(BUILD)/test_scene_level
+	./$(BUILD)/test_sky
 	./$(BUILD)/test_vfx
 	./$(BUILD)/test_adpcm
 	./$(BUILD)/test_audio

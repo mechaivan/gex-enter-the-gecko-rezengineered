@@ -487,16 +487,23 @@ static void test_map7_camera_mode(void)
     CHECK(scene.stats.emit_t[1] == REF_EMIT_T[0][1]);
     CHECK(scene.stats.emit_t[2] == REF_EMIT_T[0][2]);
 
-    /* Triangulos: el mismo numero y el mismo orden de dibujo. */
+    /* Triangulos del nivel: el mismo numero y el mismo orden de dibujo. S-15
+     * antepone el cielo BG al nivel, asi que el tramo del nivel empieza tras
+     * los triangulos del cielo. */
     CHECK(scene.stats.triangles == REF_EMIT_ACCEPTED[0]);
+    CHECK(scene.stats.sky_panels == 16u);
+    CHECK(scene.stats.sky_triangles <= 768u);
+    CHECK(scene.emit.count == scene.stats.triangles + scene.stats.sky_triangles);
     if (scene.stats.triangles == REF_EMIT_ACCEPTED[0]) {
+        size_t sky = scene.stats.sky_triangles;
+
         for (i = 0; i < (int)REF_EMIT_ACCEPTED[0]; i++) {
             const gex_vertex *v0 =
-                &scene.geometry.vertices[scene.geometry.indices[i * 3 + 0]];
+                &scene.geometry.vertices[scene.geometry.indices[(sky + (size_t)i) * 3 + 0]];
             const gex_vertex *v1 =
-                &scene.geometry.vertices[scene.geometry.indices[i * 3 + 1]];
+                &scene.geometry.vertices[scene.geometry.indices[(sky + (size_t)i) * 3 + 1]];
             const gex_vertex *v2 =
-                &scene.geometry.vertices[scene.geometry.indices[i * 3 + 2]];
+                &scene.geometry.vertices[scene.geometry.indices[(sky + (size_t)i) * 3 + 2]];
             CHECK((int32_t)v0->z == REF_ORDER[i][0]);
             CHECK((int32_t)v1->z == REF_ORDER[i][1]);
             CHECK((int32_t)v2->z == REF_ORDER[i][2]);
@@ -566,7 +573,9 @@ static void test_map7_menu_order(void)
     CHECK(gex_scene_level_add_menu(&scene, 0) == GEX_SCENE_OK);
     CHECK(scene.emit.count == before + 20u); /* 12 panel + 8 rótulos */
     CHECK(scene.geometry_loaded == 1);
-    CHECK(scene.stats.triangles == scene.emit.count);
+    /* S-15: `stats.triangles` mide nivel + menu; el cielo va aparte. */
+    CHECK(scene.stats.triangles + scene.stats.sky_triangles ==
+          scene.emit.count);
 
     /* Localiza el panel de mayor clave, el primer rótulo y el suelo bajo el
      * panel (`poly#136`, ganador del píxel (341,341) en la captura). */
@@ -594,11 +603,18 @@ static void test_map7_menu_order(void)
     CHECK(have_label == 1);
     CHECK(have_floor == 1);
 
-    /* El panel se ordena CON el nivel: la parte ordenada (todo menos los ocho
-     * rótulos) está en orden descendente de clave. */
-    for (i = 1; i + 8u < scene.emit.count; i++) {
-        CHECK(tri_key(&scene.emit.tris[i - 1]) >=
-              tri_key(&scene.emit.tris[i]));
+    /* El panel se ordena CON el nivel: el tramo ordenado (todo menos el cielo
+     * antepuesto y los ocho rótulos) está en orden descendente de clave. */
+    {
+        size_t prefix = scene.stats.sky_triangles;
+
+        if (prefix > scene.emit.count) {
+            prefix = 0u;
+        }
+        for (i = prefix + 1u; i + 8u < scene.emit.count; i++) {
+            CHECK(tri_key(&scene.emit.tris[i - 1]) >=
+                  tri_key(&scene.emit.tris[i]));
+        }
     }
     /* Y el panel de mayor clave queda detrás del suelo que lo tapa. */
     CHECK(last_panel < floor_poly);

@@ -28,6 +28,7 @@
 #include "gex/bsp.h"
 #include "gex/emit.h"
 #include "gex/geometry.h"
+#include "gex/sky.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,6 +43,12 @@ typedef struct gex_scene_stats {
     uint32_t leaf_count;           /* hojas visibles del BSP */
     size_t   triangles;            /* triángulos emitidos */
     size_t   fog_triangles;        /* de ellos, pasadas de niebla */
+    /* Cielo BG (S-15). `triangles` sigue siendo SOLO el nivel, para no
+     * invalidar las comparaciones con el original; el cielo se mide aparte. */
+    size_t   sky_triangles;        /* triángulos de cielo emitidos */
+    size_t   sky_skipped;          /* descartados por profundidad/pantalla */
+    size_t   sky_panels;           /* paneles del banco (16 en MAP7) */
+    size_t   sky_textures;         /* índices de textura distintos del banco */
     size_t   vertices;             /* vértices de la geometría */
     size_t   indices;              /* índices de la geometría */
     size_t   skipped_clipped;      /* descartados por profundidad */
@@ -89,6 +96,19 @@ typedef struct gex_scene_level {
      * escena re-emite su geometria, porque `gex_level_emit` la vacia. */
     gex_emit_output backdrop;
     int backdrop_loaded;
+    /* Cielo BG del nivel (S-15): lista de paneles de la cabecera +0x20/+0x24.
+     * Se carga con la imagen y se emite en cada re-emisión con la matriz de
+     * emisión del fotograma (la misma que el nivel). `sky_layer` es la capa
+     * proyectada, que se antepone delante del nivel y detrás del fondo
+     * diagnóstico: [backdrop][cielo][nivel]. */
+    gex_sky sky;
+    int sky_loaded;
+    gex_emit_output sky_layer;
+    int sky_layer_loaded;
+    int sky_in_emit;
+    int sky_enabled;         /* 1 = aplicar el cielo (por defecto) */
+    gex_emit_matrix emit_matrix; /* última matriz de emisión usada */
+    int emit_matrix_valid;
     /* 1 si los primeros `backdrop.count` triángulos de `emit` son la capa de
      * fondo (los puso `gex_emit_output_prepend`). Se limpia cada vez que la
      * escena reconstruye `emit` desde el nivel. Sirve para no prepender dos
@@ -325,13 +345,30 @@ gex_scene_status gex_scene_level_set_alpha_textures(gex_scene_level *scene,
  * la anterior (retira del frente de la emisión la capa vieja si ya estaba
  * puesta) y `backdrop == NULL` con `count == 0` quita el fondo. La capa ocupa
  * siempre las primeras posiciones de `emit`; `gex_scene_level_add_menu` ordena
- * solo el tramo del nivel para no adelantarla.
+ * solo el tramo del nivel para no adelantarla. El orden final de capas es
+ * `[backdrop][cielo][nivel]`: el fondo queda detrás del cielo (S-15), de modo
+ * que el degradado de diagnóstico nunca oculta los paneles originales.
  *
  * Devuelve GEX_SCENE_ERR_ARG si la escena no está cargada o los argumentos son
  * incoherentes, y GEX_SCENE_ERR_NOMEM si no puede copiar.
  */
 gex_scene_status gex_scene_level_set_backdrop(gex_scene_level *scene,
                                               const gex_emit_output *backdrop);
+
+/*
+ * Activa o desactiva el cielo original del nivel (S-15).
+ *
+ * El cielo se carga con el nivel (lista BG de la cabecera) y se aplica **por
+ * defecto** en los modos con cámara original. En la vista diagnóstica no se
+ * antepone: su matriz es sintética y no es la del juego. Al desactivarlo se
+ * retira la capa del frente de `emit` y se reconstruye la geometría; al
+ * activarlo se vuelve a proyectar con la última matriz de emisión.
+ *
+ * `enabled == 0` siempre es válido. `enabled != 0` devuelve
+ * GEX_SCENE_ERR_ARG si la escena no está cargada o no tiene banco de cielo.
+ * El llamador debe volver a subir la geometría a la GPU si cambia el estado.
+ */
+gex_scene_status gex_scene_level_set_sky(gex_scene_level *scene, int enabled);
 
 /* Libera todo lo que la escena haya creado. Idempotente. */
 void gex_scene_level_free(gex_scene_level *scene);

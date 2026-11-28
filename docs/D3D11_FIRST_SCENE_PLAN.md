@@ -4297,3 +4297,109 @@ u16 textura, u8 u2,v2, u16 aux}` con textura en `+0x06` (325..365).
    validar contra la captura del menú en la pose de reposo medida.
 3. Aclarar el origen de las estrellas (`starz___` existe pero no está en la
    tabla de objetos `0x7CCC`).
+
+## 31. S-15: el cielo de MAP7, integrado y validado en DX11 (2026-11-28)
+
+Informe completo:
+[`reports/scene/S15_MAP7_SKY_IMPLEMENTATION.md`](reports/scene/S15_MAP7_SKY_IMPLEMENTATION.md).
+
+### 31.1 Qué cierra
+
+S-14 dejó el cielo localizado y documentado, pero el port seguía dibujando un
+degradado aproximado. S-15 lo integra en `gex_scene_level` y lo dibuja con la
+ruta DX11 real. No se re-investiga el formato: se parte del contrato de S-14 y se
+resuelven los dos datos necesarios para emitir (identidad de la matriz y escala
+de la traslación).
+
+### 31.2 La matriz de emisión
+
+`FUN_0040172B` llama a `FUN_004013A0(*(param_2 + 0x70), ...)`. En el decompilado
+`param_2` es la cámara y `*(param_2 + 0x70)` es el byte `0xE0`: **la misma matriz
+de emisión que usa el nivel** (`cam+0xE0`). `FUN_004013A0` lee sus 9 `int16` y las
+traslaciones `+0x14/+0x18/+0x1C` con `>>4`; ese desplazamiento opera sobre la
+traslación Q16 almacenada y equivale a los `emit_t` del port, que ya son el valor
+final. Por eso el cielo usa la matriz del fotograma tal cual.
+
+### 31.3 Vértices absolutos
+
+Los vértices del banco son **coordenadas del nivel** (x de −21 903 a 21 344, y de
+−21 515 a 21 612, z de −4 516 a 7 326). La posición del panel (±16 000) y el radio
+(8 747..8 871) son datos de **culling**, no un desplazamiento: sumarlos duplicaba
+la distancia y dejaba el cielo detrás del plano cercano.
+
+### 31.4 Módulo y capas
+
+| Fichero | Contenido |
+|---|---|
+| `port/include/gex/sky.h` | formato del banco, límites, API y descarte de pantalla |
+| `port/src/scene/sky.c` | carga/validación, emisión por triángulo, texturas |
+
+```c
+gex_sky_status gex_sky_load(const uint8_t *image, size_t image_size, gex_sky *out);
+gex_sky_status gex_sky_emit(const gex_sky *sky, const gex_emit_matrix *mat,
+                            gex_emit_output *out);
+size_t         gex_sky_textures(const gex_sky *sky, uint16_t *indices, size_t cap);
+```
+
+`gex_scene_level` construye la lista de comandos por **capas**:
+
+```
+[backdrop diagnóstico] [cielo] [nivel ordenado] [rótulos]
+```
+
+`scene_layer_prefix` / `scene_strip_layers` / `scene_apply_layers` reconstruyen
+el prefijo en cada re-emisión; `gex_scene_level_set_sky` activa o desactiva el
+cielo; `add_menu` ordena solo el tramo del nivel (con `z = 0` el cielo quedaría
+delante). Contadores nuevos: `sky_triangles`, `sky_skipped`, `sky_panels`,
+`sky_textures`; `triangles` sigue midiendo solo el nivel. Invariante verificada:
+`triangles + sky_triangles == emit.count` sin backdrop.
+
+### 31.5 Emisión
+
+- Un comando por triángulo, en orden del banco (panel 0→15, polígono 0→47).
+- `gex_emit_project` con la matriz del fotograma; se descarta el triángulo si
+  algún vértice lleva `GEX_EMIT_F_DEPTH_CLIPPED`, como el original.
+- Descarte de pantalla equivalente a la prueba empaquetada: solo si los tres
+  vértices quedan fuera por el mismo lado (`x < 0`, `y < 0`, `x > 0x200`,
+  `y > 0x180`). Los que cruzan el borde los recorta el rasterizador.
+- `opcode 0x24`, `GEX_BLEND_OPAQUE`, color `0x25808080`, UV de 8 bits y textura
+  de 14 bits del registro UV.
+
+### 31.6 Datos y resultados
+
+| Medida | Valor |
+|---|---|
+| Paneles / triángulos | 16 / **768** |
+| Vértices por panel | 35 |
+| Texturas distintas | **41** (`325..365`, todas) |
+| Sol (`350..363`) | paneles **4** y **8** (miran a `+X`) |
+| Cielo en el fotograma 0 / máximo / pose final | 20 / **184** / 80 triángulos |
+| Sol emitido en el vuelo / pose final | 2–4 (máx. 16) / 14 |
+
+Atlas: 512 entradas (16 392 B de constant buffer) para 231 del vuelo + 41 del
+cielo + 8 del menú = 280.
+
+`--no-sky` retira la capa; `--backdrop gradient` queda como diagnóstico **detrás**
+del cielo. Las capturas reales muestran el cielo morado del atardecer con
+estrellas y sin huecos; con el degradado detrás la imagen no cambia, lo que
+demuestra que el cielo cubre el fondo.
+
+### 31.7 Pruebas
+
+`test_sky` (nuevo, **530 comprobaciones**): banco sintético, panel oculto,
+descartes por profundidad y pantalla, errores de formato/rango, banco real de
+MAP7 (16 paneles, 768 polígonos, 41 texturas), emisión con la matriz de
+referencia del fotograma 0 (20 triángulos), cámara sintética al sol (168) y
+AZTEC16 sin lista BG. `test_scene_level` y `test_camera_path_scene` se adaptan al
+prefijo; la pose final pasa de 65 a **89** texturas distintas.
+
+### 31.8 Límites
+
+- Orden de celdas de los 7 paneles especiales (3, 10, 11, 12, 13, 14, 15):
+  abierto; se dibujan sus triángulos exactos, sin inventar quads.
+- Estrellas: se ven en las capturas y salen de los propios tiles; no se ha
+  aislado una malla aparte.
+- Guirnalda de luces: no implementada.
+- `u16` auxiliares del registro UV y chromakey del original: sin confirmar; el
+  port no los emula.
+- Culling por panel del original: no emulado (optimización, no cambia lo visible).

@@ -127,6 +127,7 @@ typedef struct i4_options {
     int textures_final; /* 1 = texturas del fotograma final del vuelo */
     int menu; /* 1 = anade el menu del televisor al final de la trayectoria */
     int backdrop; /* 1 = fondo 2D medido (S-13), detras de la geometria */
+    int no_sky;   /* 1 = no anteponer el cielo BG original del nivel (S-15) */
     uint64_t camera_freeze; /* muestra exacta en la que congelar la camara */
     int camera_freeze_set;  /* 1 = --camera-path-freeze presente */
 } i4_options;
@@ -156,6 +157,8 @@ static void usage(const char *exe)
            "(tvmenu__ panel + the four tvbutn__ labels) to the scene\n");
     printf("  --backdrop gradient  draw the measured 2D menu backdrop (S-13) "
            "behind the level geometry\n");
+    printf("  --no-sky  do not draw the level's own BG sky panels (S-15); the "
+           "sky is ON by default\n");
     printf("  --camera-path-freeze N  advance the camera path exactly N "
            "samples and freeze it (reproducible screenshots)\n");
     printf("  (default: run until Escape or the window is closed)\n");
@@ -307,6 +310,7 @@ static int parse_options(int argc, char **argv, i4_options *options)
     options->textures_final = 0;
     options->menu = 0;
     options->backdrop = 0;
+    options->no_sky = 0;
     options->camera_freeze = 0;
     options->camera_freeze_set = 0;
     for (i = 1; i < argc; i++) {
@@ -353,6 +357,8 @@ static int parse_options(int argc, char **argv, i4_options *options)
         } else if (strcmp(argv[i], "--backdrop") == 0) {
             fprintf(stderr, "invalid --backdrop value\n");
             return -1;
+        } else if (strcmp(argv[i], "--no-sky") == 0) {
+            options->no_sky = 1;
         } else if (strcmp(argv[i], "--level") == 0 && i + 1 < argc) {
             options->level_path = argv[++i];
             if (options->level_path[0] == '\0') {
@@ -741,6 +747,12 @@ int main(int argc, char **argv)
                                                               &cam);
                 }
                 if (scene_status == GEX_SCENE_OK) {
+                    /* S-15: el cielo BG original se dibuja por defecto. Con
+                     * `--no-sky` se retira la capa antes de crear la malla
+                     * (la escena reconstruye su geometria). */
+                    if (options.no_sky) {
+                        (void)gex_scene_level_set_sky(&scene, 0);
+                    }
                     /* S-13: el fondo 2D va detras de la geometria. Se aplica
                      * antes de crear la malla, porque recompone la emision y
                      * la geometria; cada paso de la trayectoria lo prepende
@@ -1050,6 +1062,13 @@ int main(int argc, char **argv)
                 printf("  emitted: triangles=%zu (fog passes=%zu) "
                        "discarded by depth=%zu\n",
                        s->triangles, s->fog_triangles, s->skipped_clipped);
+                if (s->sky_panels > 0u) {
+                    printf("  sky: panels=%zu textures=%zu triangles=%zu "
+                           "(discarded=%zu)%s\n",
+                           s->sky_panels, s->sky_textures, s->sky_triangles,
+                           s->sky_skipped,
+                           scene.sky_enabled ? "" : " [disabled]");
+                }
                 printf("  geometry: vertices=%zu indices=%zu\n",
                        s->vertices, s->indices);
                 if (s->camera_mode) {
@@ -1141,9 +1160,10 @@ int main(int argc, char **argv)
              * fotograma inicial; las de la pose congelada son las que se van a
              * capturar. */
             printf("camera path: frozen pose stats: leaves=%u "
-                   "triangles=%zu vertices=%zu indices=%zu\n",
+                   "triangles=%zu vertices=%zu indices=%zu sky=%zu\n",
                    scene.stats.leaf_count, scene.stats.triangles,
-                   scene.stats.vertices, scene.stats.indices);
+                   scene.stats.vertices, scene.stats.indices,
+                   scene.stats.sky_triangles);
         }
         gex_i4_app_set_update_callback(&app, i4_camera_path_update, &path_state);
         g_camera_path_state = &path_state;

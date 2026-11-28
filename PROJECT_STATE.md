@@ -8,8 +8,61 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-11-24 (S-14: el «fondo 2D» del menú de MAP7 es un
-anillo de 16 paneles de cielo; emisor original localizado con REA + Ghidra)
+**Last updated:** 2026-11-28 (S-15: el cielo original de MAP7, integrado y
+validado en el renderer DX11 con capturas reales)
+
+### S-15: el cielo original de MAP7 se dibuja en DX11 (2026-11-28)
+
+Detalle completo en
+[`docs/reports/scene/S15_MAP7_SKY_IMPLEMENTATION.md`](docs/reports/scene/S15_MAP7_SKY_IMPLEMENTATION.md).
+
+**Síntoma y método.** S-14 localizó el cielo (lista BG de 16 paneles en la
+cabecera del `.DFX`) pero no lo integró: el menú seguía usando el degradado
+aproximado de S-13. S-15 lo implementa en el port y lo valida con ejecución real
+en GPU. No se re-investiga el formato: se parte del contrato de S-14 y solo se
+resuelven la matriz de emisión y la escala de la traslación.
+
+**La matriz de emisión.** `FUN_0040172B` llama a
+`FUN_004013A0(*(param_2 + 0x70), ...)`; `param_2` es la cámara y `*(param_2+0x70)`
+es el byte `0xE0`, la **misma matriz que usa el nivel** (`cam+0xE0`).
+`FUN_004013A0` lee sus 9 `int16` y las traslaciones `+0x14/+0x18/+0x1C` con `>>4`,
+equivalentes a los `emit_t` del port ya en valor final. El cielo se proyecta con
+la matriz del fotograma tal cual.
+
+**Vértices absolutos.** Los vértices del banco son coordenadas del nivel; la
+posición del panel (±16 000) y el radio (8 747..8 871) son datos de *culling*, no
+un desplazamiento. Sumarlos duplicaba la distancia y sacaba el cielo de la escena.
+
+**Implementación.** Módulo portable `port/include/gex/sky.h` +
+`port/src/scene/sky.c`: carga y valida el banco, emite un comando por triángulo
+en orden del banco (`gex_emit_project`, color `0x25808080`, `opcode 0x24`, mezcla
+opaca), descarta por profundidad y por pantalla como el original y recoge las
+texturas. `gex_scene_level` pasa a construir la lista por capas
+`[fondo diagnóstico][cielo][nivel ordenado][rótulos]`, con
+`gex_scene_level_set_sky` y contadores `sky_triangles`/`sky_skipped`/`sky_panels`/
+`sky_textures`; `triangles` sigue midiendo solo el nivel. `--no-sky` retira la
+capa; `--backdrop gradient` queda como diagnóstico **detrás** del cielo. El atlas
+sube a 512 entradas (16 392 B) para 231 + 41 + 8 = 280 texturas.
+
+**Datos.** 16 paneles, 48 polígonos por panel (**768 triángulos**), 35 vértices,
+radios 8 747..8 871 y las **41 texturas** `325..365`; el sol (`350..363`) está en
+los paneles 4 y 8. No se inventan quads, celdas ni animaciones.
+
+**Verificación.** `build.ps1 test` completo en verde; `test_sky` (nuevo) aporta
+**530 comprobaciones**; `test_scene_level` (14 902) y `test_camera_path_scene`
+(2 907) se adaptan al prefijo del cielo (la pose final pasa de 65 a 89 texturas
+distintas). `gexloop.exe` en GPU real: 20 triángulos de cielo en el fotograma 0,
+máximo **184** en el 57, **80** en la pose final (428); el sol se emite en 2–4
+triángulos durante el vuelo (máximo 16) y en 14 en la pose final, tapado por la
+sala. Capturas: cielo morado del atardecer con estrellas, sin huecos, e idéntico
+con el degradado detrás.
+
+**Alcance.** No se toca ningún ejecutable, asset ni fichero original. ByteMatch
+no registra correspondencias (`sky.c` es una reimplementación portable, no
+byte a byte). La barra principal sigue en **10% (1/10)**; MAP7 sube de 9/15 a
+**10/15 (67%)** al cerrar el fondo real. **Pendiente:** orden de celdas de los 7
+paneles especiales, origen de las estrellas, guirnalda de luces, encuadre exacto
+del menú, `u16` auxiliares del registro UV y chromakey del original.
 
 ### S-14: el fondo del menú de MAP7 es un anillo de 16 paneles de cielo (2026-11-24)
 

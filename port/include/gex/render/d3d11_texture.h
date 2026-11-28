@@ -103,10 +103,14 @@ typedef enum gex_ncc_uv_mode {
  * entradas el atlas se quedaba corto y el pixel shader caía al color por
  * vértice en las texturas descartadas: hasta el 17 % de los píxeles cubiertos
  * de un fotograma intermedio (p. ej. `samples=101`) aparecía como superficie
- * lisa gris azulada. 256 entradas cubren las 231 del vuelo con margen y
- * siguen dentro de los límites de D3D11: la tabla son 256 x 32 B = 8 KiB y el
- * constant buffer completo mide 8 208 B (muy por debajo de los 64 KiB). */
-#define GEX_D3D11_TEXTURE_MAX_ENTRIES 256
+ * lisa gris azulada. 256 entradas cubren las 231 del vuelo con margen.
+ *
+ * S-15: el cielo BG del nivel aporta sus propias texturas (41 en MAP7,
+ * 325..365) y el menú añade las ocho de `tvbutn__` (600..607). El conjunto
+ * necesario es 231 + 41 + 8 = 280, así que la tabla sube a 512 entradas:
+ * 512 x 32 B = 16 KiB y el constant buffer completo mide 16 392 B, muy por
+ * debajo del límite de 64 KiB por buffer de D3D11. */
+#define GEX_D3D11_TEXTURE_MAX_ENTRIES 512
 
 /* Ancho máximo del atlas antes de partir en más filas. */
 #define GEX_D3D11_TEXTURE_ATLAS_MAX_WIDTH 4096u

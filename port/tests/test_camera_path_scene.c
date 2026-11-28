@@ -202,12 +202,13 @@ static void test_trajectory(void)
     CHECK(scene.path_frames == 0);
     CHECK(scene.path_finished == 0);
 
-    /* S-7: la mezcla por comando con las texturas ARGB_4444 de MAP7. En el
-     * fotograma inicial los 6 triángulos de la llama (370) son ADDITIVE y el
-     * resto ALPHA; la lista se guarda y se re-aplica en cada re-emisión. */
+    /* S-7/S-15: la mezcla por comando con las texturas ARGB_4444 de MAP7. En
+     * el fotograma inicial los 6 triángulos de la llama (370) son ADDITIVE y
+     * el resto ALPHA, salvo el cielo BG, que el original dibuja OPAQUE. La
+     * lista se guarda y se re-aplica en cada re-emisión. */
     {
         static const uint16_t alpha_tex[6] = { 6, 8, 185, 188, 234, 241 };
-        size_t i, additive_tris = 0, alpha_tris = 0;
+        size_t i, additive_tris = 0, alpha_tris = 0, opaque_tris = 0;
 
         CHECK(gex_scene_level_set_alpha_textures(&scene, alpha_tex, 6) ==
               GEX_SCENE_OK);
@@ -218,13 +219,17 @@ static void test_trajectory(void)
             CHECK(r->index_count % 3u == 0u);
             if (r->blend == (uint8_t)GEX_BLEND_ADDITIVE) {
                 additive_tris += r->index_count / 3u;
+            } else if (r->blend == (uint8_t)GEX_BLEND_OPAQUE) {
+                opaque_tris += r->index_count / 3u;
             } else {
                 CHECK(r->blend == (uint8_t)GEX_BLEND_ALPHA);
                 alpha_tris += r->index_count / 3u;
             }
         }
         CHECK(additive_tris == 6u);
-        CHECK(alpha_tris + additive_tris == scene.geometry.triangle_count);
+        CHECK(opaque_tris == scene.stats.sky_triangles);
+        CHECK(alpha_tris + additive_tris + opaque_tris ==
+              scene.geometry.triangle_count);
     }
 
     /* The 428 samples, one per logical update, without tolerances. */
@@ -315,10 +320,10 @@ static void test_trajectory(void)
     CHECK(scene.geometry.vertices[0].x != first_vertex_x ||
           scene.geometry.vertices[0].z != first_vertex_z);
 
-    /* S-7: tras las 428 re-emisiones la lista sigue aplicada: todos los
-     * tramos son ALPHA o ADDITIVE y cubren el index buffer completo. El
-     * número de triángulos aditivos del último fotograma no se fija: la llama
-     * puede quedar fuera de cámara al final del vuelo. */
+    /* S-7/S-15: tras las 428 re-emisiones la lista sigue aplicada: todos los
+     * tramos son ALPHA, ADDITIVE u OPAQUE (cielo) y cubren el index buffer
+     * completo. El número de triángulos aditivos del último fotograma no se
+     * fija: la llama puede quedar fuera de cámara al final del vuelo. */
     {
         static const uint16_t alpha_tex[6] = { 6, 8, 185, 188, 234, 241 };
         size_t indices_before = scene.geometry.index_count;
@@ -330,7 +335,8 @@ static void test_trajectory(void)
             const gex_geometry_run *r = &scene.geometry.runs[i];
             CHECK(r->index_count % 3u == 0u);
             CHECK(r->blend == (uint8_t)GEX_BLEND_ALPHA ||
-                  r->blend == (uint8_t)GEX_BLEND_ADDITIVE);
+                  r->blend == (uint8_t)GEX_BLEND_ADDITIVE ||
+                  r->blend == (uint8_t)GEX_BLEND_OPAQUE);
             tris_total += r->index_count / 3u;
         }
         CHECK(tris_total == scene.geometry.triangle_count);
@@ -434,13 +440,14 @@ static void test_texture_usage(void)
 
     /* S-12: el atlas se construye con **todo** el vuelo (231 indices), no
      * con el fotograma final (65), porque el port dibuja el vuelo entero y
-     * el fotograma final solo cubre una pose. El invariante que sostiene esa
-     * eleccion es que el vuelo quepa en el atlas junto con las ocho texturas
-     * del menu (600..607): si dejara de caber, la aplicacion avisa y cae al
-     * fotograma final, y los frames intermedios se quedarian sin textura.
-     * 256 es GEX_D3D11_TEXTURE_MAX_ENTRIES. */
-    CHECK(distinct <= 256u);
-    CHECK(distinct + 8u <= 256u);
+     * el fotograma final solo cubre una pose. S-15 suma las 41 texturas del
+     * cielo BG del nivel, que forma parte de la geometria emitida. El
+     * invariante que sostiene esa eleccion es que todo quepa en el atlas
+     * junto con las ocho texturas del menu (600..607): si dejara de caber,
+     * la aplicacion avisa y cae al fotograma final, y los frames intermedios
+     * se quedarian sin textura. 512 es GEX_D3D11_TEXTURE_MAX_ENTRIES. */
+    CHECK(distinct <= 512u);
+    CHECK(distinct + 8u <= 512u);
 
     /* Argument validation. */
     CHECK(gex_scene_camera_path_texture_usage(NULL, NULL, counts, 16384u,
@@ -450,10 +457,10 @@ static void test_texture_usage(void)
     CHECK(gex_scene_camera_path_texture_usage(MAP7_PATH, NULL, counts, 0u,
                                                &distinct) == GEX_SCENE_ERR_ARG);
 
-    /* Final frame only: MAP7's last pose uses 65 distinct indices, one more
-     * than the atlas maximum (64). The selection keeps the 64 most used at
-     * that pose and drops index 99 (3 vertices), which is what textures the
-     * menu framing (the TV screen). */
+    /* Final frame only: MAP7's last pose used 65 distinct indices before
+     * S-15; the sky BG adds 24 of its own textures on that pose (89 total).
+     * The selection keeps the 64 most used at that pose and drops index 99
+     * (3 vertices), which is what textures the menu framing (the TV screen). */
     {
         uint32_t final_counts[16384];
         size_t final_distinct = 0;
@@ -463,7 +470,7 @@ static void test_texture_usage(void)
         CHECK(gex_scene_camera_path_final_texture_usage(
                   MAP7_PATH, NULL, final_counts, 16384u, &final_distinct) ==
               GEX_SCENE_OK);
-        CHECK(final_distinct == 65u);
+        CHECK(final_distinct == 89u);
         for (i = 0; i < 16384u; i++) {
             final_total += final_counts[i];
             if (final_counts[i] != 0u) {

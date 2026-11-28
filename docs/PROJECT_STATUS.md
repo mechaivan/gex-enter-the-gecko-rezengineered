@@ -1,8 +1,8 @@
 # Panel de progreso — metodología y datos
 
-**Última revisión:** 2026-11-23  
+**Última revisión:** 2026-11-28  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-13 (reconstrucción de la capa de composición 2D de MAP7), commit [`00ec5cf`](https://github.com/mechaivan/gex-enter-the-gecko-rezengineered/commit/00ec5cf6f18fe16e5a91643073430a875ac561ca).
+**Último hito incorporado:** S-15 (cielo original de MAP7 implementado en el renderer DX11), commit pendiente de publicar en `dev/gex`.
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -51,7 +51,7 @@ El 10% indica que está cerrado el primer hito de infraestructura; **quedan nuev
 | Área | Resultado | Desglose |
 |---|---:|---|
 | Fundamentos del port | **100% · 7/7** | Base nativa, audio base, bucle, ventana, dispositivo, swapchain y pipeline de presentación |
-| Escenario y gráficos MAP7 | **60% · 9/15** | 9 completos, 3 parciales, 3 pendientes |
+| Escenario y gráficos MAP7 | **67% · 10/15** | 10 completos, 2 parciales, 3 pendientes |
 | Audio del juego | **75% · 3/4** | Lectura, decodificación/streaming y salida DirectSound; integración del contenido real en gameplay pendiente |
 | Entrada y controles | **33% · 1/3** | Captura de teclado en Win32; mapeo de juego y mandos modernos pendientes |
 | Sistemas de jugabilidad | **0% · 0/6** | Personaje, animaciones, físicas/colisiones, enemigos/objetos, lógica de niveles y progresión/guardado |
@@ -73,23 +73,24 @@ Estas cifras son una instantánea del alcance que se define debajo. Si cambia el
 
 El 100% se limita a estos fundamentos. No significa que el juego original esté integrado o sea jugable.
 
-### Escenario y gráficos MAP7 — 9/15
+### Escenario y gráficos MAP7 — 10/15
 
-**Implementados y verificados (9):**
+**Implementados y verificados (10):**
 1. Trayectoria y orientación de cámara original de MAP7.
 2. Emisión de geometría del nivel y proyección reproducidas.
 3. Lectura VFX y decodificación de los formatos de textura utilizados.
 4. Conversión de geometría y recursos de malla para D3D11.
-5. Atlas con cobertura de las texturas del vuelo y del menú.
+5. Atlas con cobertura de las texturas del vuelo, del cielo y del menú.
 6. Escala UV, conversión de color y mezcla por comando corregidas.
 7. Escena MAP7 dibujada en GPU real con la cámara del juego.
 8. Actor del menú, modelos de botones y rótulos integrados.
 9. Primitivas 2D reutilizables y capa de fondo conectada (S-13).
+10. Cielo original de MAP7 integrado en DX11: 16 paneles, 768 triángulos,
+    41 texturas y sol, con pruebas y capturas reales (S-15).
 
-**Parciales (3; no suman al porcentaje):**
-10. Parser DFX: ruta necesaria implementada, alcance global y validación completa aún abiertos.
-11. Recorrido BSP: estructura, visibilidad y emisión integradas; queda cerrar la validación dinámica integral.
-12. Fondo del menú: degradado aproximado conectado; falta recuperar el emisor, la tabla de colocación y las texturas originales.
+**Parciales (2; no suman al porcentaje):**
+11. Parser DFX: ruta necesaria implementada, alcance global y validación completa aún abiertos.
+12. Recorrido BSP: estructura, visibilidad y emisión integradas; queda cerrar la validación dinámica integral.
 
 **Pendientes (3):**
 13. Encuadre exacto de la cámara al presentar el menú.
