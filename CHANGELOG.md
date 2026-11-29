@@ -61,9 +61,9 @@ es una reimplementacion portable en C11, no una reconstruccion byte a byte; el
 informe sigue en 0,00 %. El panel de progreso mantiene la barra principal en
 **10% (1/10)**, porque el hito 2 sigue parcial; MAP7 sube de 9/15 a **10/15
 (67%)** al cerrar el fondo real. Nuevo informe:
-`docs/reports/scene/S15_MAP7_SKY_IMPLEMENTATION.md`. El repositorio mantiene un
-unico `README.md` en espanol con resumen en ingles; no se crea un `README_ES.md`
-duplicado.
+`docs/reports/scene/S15_MAP7_SKY_IMPLEMENTATION.md`. Los dos README (`README.md`
+en ingles y `README_ES.md` en espanol) y el panel SVG se sincronizan con este
+estado en un commit de documentacion aparte.
 
 **Pendiente.** Orden de celdas de los 7 paneles especiales; origen de las
 estrellas (se ven, salen de los propios tiles, pero no se ha aislado la malla);

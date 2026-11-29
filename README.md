@@ -10,7 +10,7 @@ Our goal is to preserve and modernize the original PC version of *Gex: Enter the
 
 This is neither a remake built on an unrelated engine nor a simple modification of the original executable. We are developing our **own native port**, guided by analysis of the PC release and verifiable technical evidence.
 
-> **Current status:** the native foundation is in place, including audio, a window, the main execution loop, and a Direct3D 11 renderer. The menu scene loads and renders real geometry and textures; the original camera sequence and the main menu elements are integrated. The original sky has also been reverse-engineered and is ready for implementation. **The project is not yet playable:** full menu interaction and gameplay systems are still outstanding.
+> **Current status:** the native foundation is in place, including audio, a window, the main execution loop, and a Direct3D 11 renderer. The menu scene loads and renders real geometry and textures; the original camera sequence, the main menu elements, and the level's original 16-panel sky (768 triangles, 41 textures, and the sun) are integrated in the DX11 renderer. **The project is not yet playable:** exact menu framing, full menu interaction, and gameplay systems are still outstanding.
 
 [![ByteMatch progress](https://bytematch.dev/mechaivan/gex-enter-the-gecko-rezengineered.svg?label=Code&measure=matched_code_percent)](https://bytematch.dev/mechaivan/gex-enter-the-gecko-rezengineered)
 
@@ -57,8 +57,8 @@ These are future goals, not features we claim to have implemented. The full cata
 |---|---|
 | Native port foundation | ✓ Implemented and tested |
 | Direct3D 11 renderer | ✓ Core renderer and pipeline running on real GPU hardware |
-| Menu scene | ◐ Scene, camera, geometry, and textures integrated; original sky reconstruction ready for integration; visual polish remains |
-| Main menu | ◐ Scene and buttons visible; navigation and interaction still need implementation |
+| Menu scene | ◐ Scene, camera, geometry, textures, and the original 16-panel sky integrated; visual polish remains |
+| Main menu | ◐ Scene, buttons, and the real sky visible; exact framing, navigation, and interaction still need implementation |
 | Audio | ◐ Base audio path implemented; game content and logic integration remain |
 | Input | ◐ Window and keyboard input captured; complete character controls remain |
 | Gameplay | ○ Integration pending |
@@ -69,7 +69,7 @@ These are future goals, not features we claim to have implemented. The full cata
 ## Roadmap
 
 1. **Native foundations** — process, audio, input, execution loop, and renderer.
-2. **First scene and menu** — geometry, textures, camera, 2D composition, and menu presentation.
+2. **First scene and menu** — geometry, textures, camera, sky, 2D composition, and menu presentation.
 3. **Game integration** — functional menu, character, controls, animations, physics, collisions, objects, and logic.
 4. **Content and levels** — reuse common systems and validate each level's specific requirements.
 5. **First playable version** — deliver and test a complete playable experience from beginning to end.

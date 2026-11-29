@@ -10,7 +10,7 @@ Nuestro objetivo es preservar y modernizar la versión original de *Gex: Enter t
 
 No es un remake creado sobre un motor ajeno ni una simple modificación del ejecutable original. Estamos desarrollando **nuestro propio port nativo**, guiado por el análisis de la versión de PC y por evidencias técnicas verificables.
 
-> **Estado actual:** la base nativa ya está implementada, incluyendo audio, ventana, bucle principal de ejecución y renderer Direct3D 11. La escena del menú carga y dibuja geometría y texturas reales; la secuencia de cámara original y los elementos principales del menú están integrados. También hemos reconstruido mediante ingeniería inversa el cielo original, listo para su implementación. **El proyecto todavía no es jugable:** faltan la interacción completa del menú y los sistemas de gameplay.
+> **Estado actual:** la base nativa ya está implementada, incluyendo audio, ventana, bucle principal de ejecución y renderer Direct3D 11. La escena del menú carga y dibuja geometría y texturas reales; la secuencia de cámara original, los elementos principales del menú y el cielo original del nivel (16 paneles, 768 triángulos, 41 texturas y el sol) están integrados en el renderer DX11. **El proyecto todavía no es jugable:** faltan el encuadre exacto del menú, la interacción completa y los sistemas de gameplay.
 
 [![Progreso en ByteMatch](https://bytematch.dev/mechaivan/gex-enter-the-gecko-rezengineered.svg?label=Code&measure=matched_code_percent)](https://bytematch.dev/mechaivan/gex-enter-the-gecko-rezengineered)
 
@@ -57,8 +57,8 @@ Estas mejoras son objetivos futuros, no funciones que afirmemos tener ya impleme
 |---|---|
 | Fundamentos del port nativo | ✓ Implementados y probados |
 | Renderer Direct3D 11 | ✓ Base y pipeline funcionando en GPU real |
-| Escena del menú | ◐ Escena, cámara, geometría y texturas integradas; reconstrucción del cielo original lista para integrar; queda pulido visual |
-| Menú principal | ◐ Escena y botones visibles; falta implementar navegación e interacción |
+| Escena del menú | ◐ Escena, cámara, geometría, texturas y el cielo original de 16 paneles integrados; queda pulido visual |
+| Menú principal | ◐ Escena, botones y cielo real visibles; faltan el encuadre exacto, la navegación y la interacción |
 | Audio | ◐ Ruta base implementada; falta integrarla con el contenido y la lógica del juego |
 | Entrada | ◐ Ventana y teclado capturados; falta el control completo del personaje |
 | Jugabilidad | ○ Pendiente de integración |
@@ -69,7 +69,7 @@ Estas mejoras son objetivos futuros, no funciones que afirmemos tener ya impleme
 ## Hoja de ruta
 
 1. **Fundamentos nativos** — proceso, audio, entrada, bucle de ejecución y renderer.
-2. **Primer escenario y menú** — geometría, texturas, cámara, composición 2D y presentación del menú.
+2. **Primer escenario y menú** — geometría, texturas, cámara, cielo, composición 2D y presentación del menú.
 3. **Integración del juego** — menú funcional, personaje, controles, animaciones, físicas, colisiones, objetos y lógica.
 4. **Contenido y niveles** — reutilizar los sistemas comunes y validar las particularidades de cada nivel.
 5. **Primera versión jugable** — completar una experiencia jugable de principio a fin y someterla a pruebas.
