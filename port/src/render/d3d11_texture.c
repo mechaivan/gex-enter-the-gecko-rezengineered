@@ -301,7 +301,7 @@ gex_d3d11_texture_status gex_d3d11_texture_set_create(
         constants.entry[slice_index][2] = (float)slots[slot].h; /* alto */
         constants.entry[slice_index][3] = (float)slots[slot].x; /* x */
         constants.entry[slice_index][4] = (float)slots[slot].y; /* y */
-        /* Flag de canal alfa (0 = opaca, 1 = con alfa).
+        /* Flag de canal alfa (0 = opaca, 1 = usar el alfa muestreado).
          *
          * El original decide el modo de mezcla POR POLIGONO a partir del
          * registro de textura en tiempo de ejecucion: en 0x46558A se compara
@@ -314,10 +314,20 @@ gex_d3d11_texture_status gex_d3d11_texture_set_create(
          * seis texturas que el original MEZCLA con alfa (grAlphaCombine
          * (3,4,1,0,0)) son exactamente las de formato ARGB_4444 del
          * `map7.vfx` (indices 6, 8, 185, 188, 234 y 241); las demas se
-         * dibujan opacas (grAlphaCombine(1,0,0,2,0)). */
+         * dibujan opacas (grAlphaCombine(1,0,0,2,0)).
+         *
+         * S-16: ademas, el YIQ_422 y el ARGB_1555 llevan chromakey activo en
+         * el original (ver `gex_vfx_format_uses_chromakey`), y la clave 0
+         * descarta solo el texel totalmente transparente. El banco ya deja
+         * ese recorte en el canal alfa (0 en la palabra ARGB_1555 0x0000,
+         * 255 en todo lo demas), asi que aqui tambien hay que usar el alfa
+         * muestreado: sin este flag los sprites del decorado conservan su
+         * caja negra opaca. */
         constants.entry[slice_index][5] =
-            (bank->vfx.records[i].format == GEX_VFX_FORMAT_ARGB_4444)
-                ? 1.0f : 0.0f;
+            (bank->vfx.records[i].format == GEX_VFX_FORMAT_ARGB_4444 ||
+             gex_vfx_format_uses_chromakey(bank->vfx.records[i].format))
+                ? 1.0f
+                : 0.0f;
         slice_index++;
         if (slice_index >= GEX_D3D11_TEXTURE_MAX_ENTRIES) {
             break;

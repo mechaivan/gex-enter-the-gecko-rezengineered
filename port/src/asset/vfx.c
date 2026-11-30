@@ -243,6 +243,18 @@ int gex_vfx_format_has_ncc_table(uint32_t format)
     return format == GEX_VFX_FORMAT_YIQ_422 ? 1 : 0;
 }
 
+int gex_vfx_format_uses_chromakey(uint32_t format)
+{
+    /* El emisor del original consulta el formato antes de cada poligono y
+     * deja el chromakey activo para todo lo que no sea ARGB_4444 (que trae
+     * su propio alfa). La comparacion es contra la clave 0x0000, de modo que
+     * solo cae el texel totalmente transparente; ver gex/vfx.h. */
+    return (format == GEX_VFX_FORMAT_YIQ_422 ||
+            format == GEX_VFX_FORMAT_ARGB_1555)
+               ? 1
+               : 0;
+}
+
 int gex_vfx_format_info_get(uint32_t format, gex_vfx_format_info *out)
 {
     if (out == NULL) {

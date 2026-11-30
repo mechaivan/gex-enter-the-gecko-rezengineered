@@ -17,6 +17,12 @@
  *     inventados: simplemente no hay textura para ese índice.
  *   - Las dimensiones originales se conservan: cada textura tiene su ancho y
  *     alto reales (el del `GrTexInfo` del `.VFX`).
+ *   - Chromakey (S-16): en los formatos con chromakey activo (YIQ_422 y
+ *     ARGB_1555, ver `gex_vfx_format_uses_chromakey`) el alfa del banco
+ *     refleja la comparacion de Glide contra la clave 0x0000: 0 solo en los
+ *     texeles totalmente transparentes (ARGB_1555 con palabra 0x0000) y 255
+ *     en el resto. Asi viaja el recorte de los sprites del decorado hasta el
+ *     atlas sin tocar los negros opacos (rotulos del menu).
  */
 
 #ifndef GEX_VFX_TEXTURE_H

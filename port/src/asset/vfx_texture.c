@@ -36,6 +36,47 @@ void gex_vfx_texture_bank_free(gex_vfx_texture_bank *bank)
     bank_zero(bank);
 }
 
+/*
+ * Chromakey del original sobre los texeles ya decodificados (S-16).
+ *
+ * El original dibuja con `grChromakeyMode(1)` y `grChromakeyValue(0)` todos
+ * los poligonos cuyo formato no sea ARGB_4444 (ver
+ * `gex_vfx_format_uses_chromakey`). Glide compara el texel expandido con la
+ * clave de 16 bits 0x0000: solo se descarta el texel TOTALMENTE transparente
+ * (alfa 0 y RGB 0).
+ *
+ * En ARGB_1555 eso es exactamente la palabra 0x0000. Un negro con el bit de
+ * alfa a 1 (0x8000) es opaco y NO se descarta: los rotulos del menu (600..607)
+ * tienen ese bit a 1 en todos sus texeles, y el original los pinta opacos. Los
+ * sprites del decorado (5, 403, 417..419) si llevan fondo de palabra 0x0000 y
+ * el original los recorta; sin este paso el port pinta ese fondo como caja
+ * negra opaca.
+ *
+ * El YIQ_422 no tiene canal alfa: se expande opaco y ningun texel iguala la
+ * clave 0, asi que se queda con alfa 255.
+ */
+static void apply_chromakey(const gex_vfx_record *rec, gex_vfx_texture *out)
+{
+    size_t count = (size_t)out->width * (size_t)out->height;
+    size_t i;
+
+    if (!gex_vfx_format_uses_chromakey(rec->format)) {
+        return;
+    }
+    if (rec->format == GEX_VFX_FORMAT_ARGB_1555) {
+        for (i = 0; i < count; i++) {
+            const uint8_t *s = rec->data + i * 2u;
+            uint16_t word = (uint16_t)(s[0] | ((uint16_t)s[1] << 8));
+
+            out->rgba[i * 4u + 3u] = (word == 0u) ? 0u : 255u;
+        }
+    } else {
+        for (i = 0; i < count; i++) {
+            out->rgba[i * 4u + 3u] = 255u;
+        }
+    }
+}
+
 /* Decodifica una entrada del `.VFX` a RGBA8. Devuelve 1 si se pudo. */
 static int decode_entry(const gex_vfx_record *rec, gex_vfx_texture *out)
 {
@@ -108,6 +149,7 @@ static int decode_entry(const gex_vfx_record *rec, gex_vfx_texture *out)
     out->format = rec->format;
     out->width = info.width;
     out->height = info.height;
+    apply_chromakey(rec, out);
     return 1;
 }
 

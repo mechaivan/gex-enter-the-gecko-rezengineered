@@ -154,6 +154,33 @@ int gex_vfx_find_index(const gex_vfx_file *file, uint32_t index14);
 int gex_vfx_format_has_ncc_table(uint32_t format);
 
 /*
+ * ¿El original dibuja las texturas de este formato con chromakey?
+ *
+ * Medido en S-16 sobre el ejecutable Glide:
+ *   - `grChromakeyMode(1)` y `grChromakeyValue(0)` se fijan en el arranque
+ *     del menu, antes de cargar el nivel.
+ *   - Antes de cada poligono texturado, el emisor consulta el formato del
+ *     registro de textura: solo ARGB_4444 (0x0C) y el formato 0 (que no
+ *     aparece en MAP7) APAGAN el chromakey; YIQ_422 (1) y ARGB_1555 (0x0B)
+ *     lo dejan ACTIVO.
+ *
+ * Glide compara el texel expandido con la clave de 16 bits, y la clave 0 es
+ * 0x0000: el texel TOTALMENTE transparente (alfa 0 y RGB 0). No basta con
+ * que el texel sea negro:
+ *   - los rotulos del menu (600..607, ARGB_1555) tienen el bit de alfa a 1 en
+ *     todos sus texeles, asi que el original los pinta opacos (y asi se ve
+ *     en la captura original: la pantalla del televisor queda negra);
+ *   - los sprites del decorado (5, 403, 417..419, ARGB_1555) llevan fondo de
+ *     palabra 0x0000 y el original los recorta; el port los pintaba con caja
+ *     negra opaca;
+ *   - el YIQ_422 no tiene canal alfa: se expande opaco y ningun texel iguala
+ *     la clave.
+ *
+ * Devuelve 1 (el original mantiene el chromakey activo) o 0 (lo apaga).
+ */
+int gex_vfx_format_uses_chromakey(uint32_t format);
+
+/*
  * Datos demostrados sobre cada FORMATO (ver docs/VFX_TEXTURE_FORMAT.md §6):
  * qué hace el juego con él y de qué tipo es el píxel.
  */

@@ -452,10 +452,202 @@ static void test_map7(void)
     free(buffer);
 }
 
+/* ---------------------------------------------------------------------------
+ * Topologia de la rejilla 7x5 de cada panel BG de MAP7 (S-16).
+ *
+ * Los 48 triangulos de cada panel no son una lista suelta: forman 24 celdas
+ * (2 triangulos por celda) de una rejilla de 7x5 vertices. La columna inicial
+ * del banco no sigue el orden fila-mayor:
+ *
+ *   - paneles 0..9  (salvo el 3): fila-mayor, v = fila*5 + col;
+ *   - paneles 10..15: la columna 0 va PRIMERO (v0..v6) y luego el resto
+ *     fila-mayor (v7..v34);
+ *   - panel 3: la columna 0 va AL FINAL (v28..v34) y el resto fila-mayor
+ *     (v0..v27).
+ *
+ * El test no se limita a mirar el orden: para cada panel reconstruye las 24
+ * celdas con las dos diagonales posibles, exige que los 48 triangulos reales
+ * se usen exactamente una vez y que la unica disposicion valida sea la
+ * esperada. Asi cualquier cambio de vertices en los datos o en el parseo se
+ * detecta.
+ * ------------------------------------------------------------------------- */
+
+#define GRID_ROWS 7
+#define GRID_COLS 5
+
+static uint16_t grid_u16(const uint8_t *img, size_t off)
+{
+    return (uint16_t)(img[off] | ((uint16_t)img[off + 1u] << 8));
+}
+
+static uint32_t grid_u32(const uint8_t *img, size_t off)
+{
+    return (uint32_t)img[off] | ((uint32_t)img[off + 1u] << 8) |
+           ((uint32_t)img[off + 2u] << 16) | ((uint32_t)img[off + 3u] << 24);
+}
+
+/* Clave canonica de un triangulo (vertices ordenados ascendente). Los indices
+ * son < 1024, asi que caben 10 bits por vertice. */
+static uint32_t grid_tri_key(uint16_t a, uint16_t b, uint16_t c)
+{
+    uint16_t t;
+
+    if (a > b) { t = a; a = b; b = t; }
+    if (b > c) { t = b; b = c; c = t; }
+    if (a > b) { t = a; a = b; b = t; }
+    return ((uint32_t)a << 20) | ((uint32_t)b << 10) | (uint32_t)c;
+}
+
+/* Indice del vertice (fila, columna) segun la disposicion `kind`:
+ * 0 = fila-mayor, 1 = columna 0 primero, 2 = columna 0 al final. */
+static int grid_vertex(int kind, int row, int col)
+{
+    if (kind == 0) {
+        return row * GRID_COLS + col;
+    }
+    if (kind == 1) {
+        return (col == 0) ? row : GRID_ROWS + row * (GRID_COLS - 1) + (col - 1);
+    }
+    return (col == 0) ? GRID_ROWS * (GRID_COLS - 1) + row
+                      : row * (GRID_COLS - 1) + (col - 1);
+}
+
+/* Busca los dos triangulos de una celda sin marcar nada si falta alguno. */
+static int grid_take_pair(uint32_t *keys, uint8_t *used, size_t count,
+                          uint32_t key0, uint32_t key1)
+{
+    size_t i;
+    int a = -1;
+    int b = -1;
+
+    for (i = 0; i < count; i++) {
+        if (!used[i] && keys[i] == key0) {
+            a = (int)i;
+            break;
+        }
+    }
+    if (a < 0) {
+        return 0;
+    }
+    for (i = 0; i < count; i++) {
+        if (!used[i] && (int)i != a && keys[i] == key1) {
+            b = (int)i;
+            break;
+        }
+    }
+    if (b < 0) {
+        return 0;
+    }
+    used[a] = 1u;
+    used[b] = 1u;
+    return 1;
+}
+
+static int grid_kind_matches(const gex_sky *sky, size_t panel_index, int kind)
+{
+    const gex_sky_panel *panel = &sky->panels[panel_index];
+    uint32_t keys[GEX_SKY_MAX_POLYGONS];
+    uint8_t used[GEX_SKY_MAX_POLYGONS];
+    size_t count = 0;
+    size_t p;
+    int r, c;
+
+    if (panel->polygon_count == 0u ||
+        panel->polygon_count > GEX_SKY_MAX_POLYGONS) {
+        return 0;
+    }
+    for (p = 0; p < panel->polygon_count; p++) {
+        size_t off = (size_t)panel->polygon_offset + p * GEX_SKY_POLYGON_SIZE;
+        uint32_t uv = grid_u32(sky->image, off + 0x08u);
+
+        if (uv == 0u) {
+            continue;
+        }
+        keys[count] = grid_tri_key(grid_u16(sky->image, off + 0x00u),
+                                   grid_u16(sky->image, off + 0x02u),
+                                   grid_u16(sky->image, off + 0x04u));
+        used[count] = 0u;
+        count++;
+    }
+    if (count != 48u) {
+        return 0;
+    }
+
+    for (r = 0; r < GRID_ROWS - 1; r++) {
+        for (c = 0; c < GRID_COLS - 1; c++) {
+            uint16_t a = (uint16_t)grid_vertex(kind, r, c);
+            uint16_t b = (uint16_t)grid_vertex(kind, r + 1, c);
+            uint16_t cc = (uint16_t)grid_vertex(kind, r, c + 1);
+            uint16_t d = (uint16_t)grid_vertex(kind, r + 1, c + 1);
+            int ok;
+
+            /* Las dos diagonales posibles del quad. */
+            ok = grid_take_pair(keys, used, count, grid_tri_key(a, b, d),
+                                grid_tri_key(a, d, cc));
+            if (!ok) {
+                ok = grid_take_pair(keys, used, count, grid_tri_key(a, b, cc),
+                                    grid_tri_key(b, d, cc));
+            }
+            if (!ok) {
+                return 0;
+            }
+        }
+    }
+    for (p = 0; p < count; p++) {
+        if (!used[p]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void test_map7_grid_topology(void)
+{
+    gex_sky sky;
+    uint8_t *buffer = NULL;
+    const uint8_t *image = NULL;
+    size_t image_size = 0;
+    size_t i;
+
+    if (read_level_image(MAP7_PATH, &buffer, &image, &image_size) != 0) {
+        printf("SKIP: no se encuentra %s\n", MAP7_PATH);
+        return;
+    }
+    CHECK(gex_sky_load(image, image_size, &sky) == GEX_SKY_OK);
+    CHECK(sky.panel_count == 16u);
+
+    for (i = 0; i < sky.panel_count; i++) {
+        int matches[3];
+        int expected;
+        int total;
+
+        matches[0] = grid_kind_matches(&sky, i, 0);
+        matches[1] = grid_kind_matches(&sky, i, 1);
+        matches[2] = grid_kind_matches(&sky, i, 2);
+        total = matches[0] + matches[1] + matches[2];
+
+        /* Exactamente una disposicion explica los 48 triangulos. */
+        CHECK(total == 1);
+
+        if (i == 3u) {
+            expected = 2;      /* columna 0 al final */
+        } else if (i >= 10u) {
+            expected = 1;      /* columna 0 primero */
+        } else {
+            expected = 0;      /* fila-mayor */
+        }
+        CHECK(matches[expected] == 1);
+    }
+
+    printf("MAP7 grid: 16 paneles con 24 celdas 7x5 verificadas\n");
+    free(buffer);
+}
+
 int main(void)
 {
     test_synthetic();
     test_map7();
+    test_map7_grid_topology();
 
     printf("test_sky: %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;

@@ -29,6 +29,7 @@
 #define AZTEC_VFX "C:/GEX_REZ/E2_A_ORIGINAL/LEVEL/AZTEC16.VFX"
 #define GEX_VFX "C:/GEX_REZ/E2_A_ORIGINAL/GEX.VFX"
 #define AZTEC_DFX "C:/GEX_REZ/E2_A_ORIGINAL/LEVEL/AZTEC16.DFX"
+#define MAP7_VFX_PATH "C:/GEX_REZ/GEX2/level/map7.vfx"
 
 static int checks;
 static int failures;
@@ -1250,6 +1251,169 @@ static void test_map7_alpha_textures(void)
     gex_vfx_close(&vfx);
 }
 
+/* ---------------------------------------------------------------------------
+ * Chromakey (S-16).
+ *
+ * El original fija `grChromakeyMode(1)` + `grChromakeyValue(0)` en el arranque
+ * del menu y, antes de cada poligono texturado, solo lo APAGA para ARGB_4444
+ * (y para el formato 0, que no aparece en MAP7). YIQ_422 y ARGB_1555 se
+ * dibujan con chromakey.
+ *
+ * La clave 0 es el texel TOTALMENTE transparente (alfa 0 y RGB 0), no
+ * cualquier negro. En MAP7 eso deja dos casos medibles:
+ *   - los rotulos del menu (600..607, ARGB_1555) tienen el bit de alfa a 1 en
+ *     todos sus texeles: el original NO los recorta (el fondo negro de la
+ *     pantalla del televisor es opaco en la captura original);
+ *   - los sprites del decorado (5, 403, 417..419, ARGB_1555) llevan fondo de
+ *     palabra 0x0000 y el original SI los recorta.
+ * Las texturas del cielo (325..365, YIQ_422) no tienen canal alfa y quedan
+ * opacas, y las ARGB_4444 conservan SU alfa (niveles intermedios incluidos).
+ * ------------------------------------------------------------------------- */
+
+static void test_chromakey(void)
+{
+    gex_vfx_texture_bank bank;
+    uint32_t wanted[12];
+    const gex_vfx_texture *tex;
+    uint32_t i;
+
+    /* Regla de formato. */
+    CHECK(gex_vfx_format_uses_chromakey(GEX_VFX_FORMAT_YIQ_422) == 1);
+    CHECK(gex_vfx_format_uses_chromakey(GEX_VFX_FORMAT_ARGB_1555) == 1);
+    CHECK(gex_vfx_format_uses_chromakey(GEX_VFX_FORMAT_ARGB_4444) == 0);
+    CHECK(gex_vfx_format_uses_chromakey(GEX_VFX_FORMAT_RGB_332) == 0);
+    CHECK(gex_vfx_format_uses_chromakey(2u) == 0);
+    CHECK(gex_vfx_format_uses_chromakey(999u) == 0);
+
+    if (!file_exists(MAP7_VFX_PATH)) {
+        printf("skip chromakey bank (no file)\n");
+        return;
+    }
+
+    /* Rótulos del menú (600..604), texturas del cielo (325, 326) y los cinco
+     * sprites con fondo de palabra 0x0000 (5, 403, 417..419). */
+    wanted[0] = 600u;
+    wanted[1] = 601u;
+    wanted[2] = 602u;
+    wanted[3] = 603u;
+    wanted[4] = 604u;
+    wanted[5] = 325u;
+    wanted[6] = 326u;
+    wanted[7] = 5u;
+    wanted[8] = 403u;
+    wanted[9] = 417u;
+    wanted[10] = 418u;
+    wanted[11] = 419u;
+    memset(&bank, 0, sizeof(bank));
+    CHECK(gex_vfx_texture_bank_load(&bank, MAP7_VFX_PATH, wanted, 12) ==
+          GEX_VFX_OK);
+    CHECK(bank.decoded_count == 12u);
+
+    /* Rótulos: opacos, el chromakey no los recorta. */
+    for (i = 0; i < 5u; i++) {
+        size_t count;
+        size_t k;
+        size_t cut = 0;
+
+        tex = gex_vfx_texture_bank_find(&bank, wanted[i]);
+        CHECK(tex != NULL);
+        if (tex == NULL) {
+            continue;
+        }
+        CHECK(tex->format == GEX_VFX_FORMAT_ARGB_1555);
+        count = (size_t)tex->width * (size_t)tex->height;
+        CHECK(count > 0u);
+        for (k = 0; k < count; k++) {
+            if (tex->rgba[k * 4u + 3u] != 255u) {
+                cut++;
+            }
+        }
+        CHECK(cut == 0u);
+        printf("chromakey rotulo %u: %u texeles, ninguno transparente\n",
+               (unsigned)tex->index, (unsigned)count);
+    }
+
+    /* Cielo: YIQ sin alfa, todo opaco. */
+    for (i = 5u; i < 7u; i++) {
+        size_t count;
+        size_t k;
+        size_t cut = 0;
+
+        tex = gex_vfx_texture_bank_find(&bank, wanted[i]);
+        CHECK(tex != NULL);
+        if (tex == NULL) {
+            continue;
+        }
+        CHECK(tex->format == GEX_VFX_FORMAT_YIQ_422);
+        count = (size_t)tex->width * (size_t)tex->height;
+        for (k = 0; k < count; k++) {
+            if (tex->rgba[k * 4u + 3u] != 255u) {
+                cut++;
+            }
+        }
+        CHECK(cut == 0u);
+    }
+
+    /* Sprites: el fondo de palabra 0x0000 queda transparente y el dibujo
+     * sigue opaco. */
+    for (i = 7u; i < 12u; i++) {
+        size_t count;
+        size_t k;
+        size_t cut = 0;
+        size_t bad = 0;
+
+        tex = gex_vfx_texture_bank_find(&bank, wanted[i]);
+        CHECK(tex != NULL);
+        if (tex == NULL) {
+            continue;
+        }
+        CHECK(tex->format == GEX_VFX_FORMAT_ARGB_1555);
+        count = (size_t)tex->width * (size_t)tex->height;
+        for (k = 0; k < count; k++) {
+            const uint8_t *p = tex->rgba + k * 4u;
+            if (p[3] == 0u) {
+                cut++;
+                if (p[0] != 0u || p[1] != 0u || p[2] != 0u) {
+                    bad++;
+                }
+            } else if (p[3] != 255u) {
+                bad++;
+            }
+        }
+        CHECK(bad == 0u);
+        CHECK(cut > 0u);
+        CHECK(cut < count);
+        printf("chromakey sprite %u: %u texeles transparentes de %u\n",
+               (unsigned)tex->index, (unsigned)cut, (unsigned)count);
+    }
+
+    gex_vfx_texture_bank_free(&bank);
+
+    /* ARGB_4444: su alfa es el de la textura (niveles intermedios incluidos),
+     * no el 0/255 del chromakey. */
+    wanted[0] = 599u;
+    memset(&bank, 0, sizeof(bank));
+    CHECK(gex_vfx_texture_bank_load(&bank, MAP7_VFX_PATH, wanted, 1) ==
+          GEX_VFX_OK);
+    tex = gex_vfx_texture_bank_find(&bank, 599u);
+    CHECK(tex != NULL);
+    if (tex != NULL) {
+        size_t count = (size_t)tex->width * (size_t)tex->height;
+        size_t k;
+        size_t middle = 0;
+
+        CHECK(tex->format == GEX_VFX_FORMAT_ARGB_4444);
+        for (k = 0; k < count; k++) {
+            uint8_t a = tex->rgba[k * 4u + 3u];
+            if (a != 0u && a != 255u) {
+                middle++;
+            }
+        }
+        CHECK(middle > 0u);
+    }
+    gex_vfx_texture_bank_free(&bank);
+}
+
 int main(void)
 {
     test_names_and_args();
@@ -1265,6 +1429,7 @@ int main(void)
     test_decode_record();
     test_decode_originals();
     test_texture_bank();
+    test_chromakey();
     test_map7_alpha_textures();
     test_ncc_table_twins();
     test_real_aztec();
