@@ -4,7 +4,7 @@ Este documento presenta el plan del proyecto en lenguaje accesible. Los informes
 
 **Objetivo principal:** conseguir una primera versión nativa y jugable de *Gex: Enter the Gecko* para PC, basada en el comportamiento de la versión original y con un renderer Direct3D 11.
 
-**Estado a 2026-11-28:** fundamentos nativos implementados; escenario MAP7 y menú en integración, ya con el **cielo original de 16 paneles dibujado en DX11** (S-15); gameplay todavía pendiente. El camino a la primera build jugable DX11 está en **10% (1/10 hitos completos)**; el criterio y la lista de hitos están en [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
+**Estado a 2026-11-30:** fundamentos nativos implementados; escenario MAP7 y menú en integración, ya con el **cielo original de 16 paneles dibujado en DX11** (S-15) y el **chromakey del original modelado** (S-16); gameplay todavía pendiente. El camino a la primera build jugable DX11 está en **10% (1/10 hitos completos)**; el criterio y la lista de hitos están en [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 ## Estados
 
@@ -47,11 +47,11 @@ MAP7 es el escenario que aparece durante la presentación del menú original. Ya
 - Modelos y rótulos principales del menú.
 - Primitivas 2D reutilizables.
 - Cielo original del nivel: 16 paneles, 768 triángulos, 41 texturas y sol, dibujado en DX11 (S-15).
+- Topología 7×5 del cielo validada y chromakey del original modelado en la ruta de texturas (S-16).
 
 **Trabajo pendiente:**
 
-- Resolver el orden de celdas de los 7 paneles con topología distinta y confirmar el origen de las estrellas.
-- Reproducir la guirnalda de luces y resolver detalles visuales restantes.
+- Reproducir la guirnalda de luces (no existe como geometría en MAP7; requiere evidencia nueva).
 - Ajustar el encuadre con la cámara que usa el menú.
 - Completar la presentación del televisor y otros elementos pendientes.
 - Implementar navegación y selección funcional de las opciones.
@@ -100,8 +100,8 @@ La lista íntegra y sus dependencias están en [MODERNIZATION_GOALS.md](MODERNIZ
 
 El siguiente foco continúa siendo cerrar MAP7 y el menú antes de ampliar el alcance:
 
-1. Cerrar el orden de celdas de los 7 paneles con topología distinta y el origen de las estrellas (`docs/reports/scene/S15_MAP7_SKY_IMPLEMENTATION.md`).
-2. Reproducir la guirnalda de luces y los detalles visuales restantes.
+1. Documentar el estado visual del menú y decidir qué falta con evidencia (`docs/reports/scene/S16_MAP7_VISUAL_FIDELITY.md`).
+2. Reproducir la guirnalda de luces solo si aparece una referencia que la sostenga.
 3. Medir el encuadre exacto de la presentación del menú.
 4. Resolver los detalles gráficos pendientes con evidencia, sin introducir cambios especulativos.
 5. Completar la interacción del menú y preparar la transición al primer nivel jugable.

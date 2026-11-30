@@ -10,7 +10,7 @@ Nuestro objetivo es preservar y modernizar la versión original de *Gex: Enter t
 
 No es un remake creado sobre un motor ajeno ni una simple modificación del ejecutable original. Estamos desarrollando **nuestro propio port nativo**, guiado por el análisis de la versión de PC y por evidencias técnicas verificables.
 
-> **Estado actual:** la base nativa ya está implementada, incluyendo audio, ventana, bucle principal de ejecución y renderer Direct3D 11. La escena del menú carga y dibuja geometría y texturas reales; la secuencia de cámara original, los elementos principales del menú y el cielo original del nivel (16 paneles, 768 triángulos, 41 texturas y el sol) están integrados en el renderer DX11. **El proyecto todavía no es jugable:** faltan el encuadre exacto del menú, la interacción completa y los sistemas de gameplay.
+> **Estado actual:** la base nativa ya está implementada, incluyendo audio, ventana, bucle principal de ejecución y renderer Direct3D 11. La escena del menú carga y dibuja geometría y texturas reales; la secuencia de cámara original, los elementos principales del menú y el cielo original del nivel (16 paneles, 768 triángulos, 41 texturas y el sol) están integrados en el renderer DX11; además, el comportamiento original de chromakey y la topología 7×5 de los paneles del cielo están modelados y verificados con datos reales del nivel. **El proyecto todavía no es jugable:** faltan el encuadre exacto del menú, la interacción completa y los sistemas de gameplay.
 
 [![Progreso en ByteMatch](https://bytematch.dev/mechaivan/gex-enter-the-gecko-rezengineered.svg?label=Code&measure=matched_code_percent)](https://bytematch.dev/mechaivan/gex-enter-the-gecko-rezengineered)
 

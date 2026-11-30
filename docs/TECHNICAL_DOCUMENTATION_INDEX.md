@@ -19,6 +19,7 @@ La raíz del repositorio está reservada para la presentación del proyecto y la
 - [S3 — Secuencia de cámara del menú](reports/scene/S3_MENU_CAMERA_SEQUENCE.md)
 - [S14 — Fondo del menú de MAP7: anillo de 16 paneles de cielo y emisor original](reports/scene/S14_MAP7_MENU_BACKGROUND.md)
 - [S15 — Cielo original de MAP7 implementado y validado en el renderer DX11](reports/scene/S15_MAP7_SKY_IMPLEMENTATION.md)
+- [S16 — Fidelidad visual de MAP7: chromakey, topología y límites demostrables](reports/scene/S16_MAP7_VISUAL_FIDELITY.md)
 
 ### R4 — Renderer y estabilidad D3D11
 - [Auditoría final R4](reports/r4/R4_AUDITORIA_FINAL.md)

@@ -1,8 +1,8 @@
 # Panel de progreso — metodología y datos
 
-**Última revisión:** 2026-11-28  
+**Última revisión:** 2026-11-30  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-15 (cielo original de MAP7 implementado en el renderer DX11), commit pendiente de publicar en `dev/gex`.
+**Último hito incorporado:** S-16 (chromakey del original modelado y topología 7×5 del cielo validada), commit pendiente de publicar en `dev/gex`.
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -96,6 +96,15 @@ El 100% se limita a estos fundamentos. No significa que el juego original esté 
 13. Encuadre exacto de la cámara al presentar el menú.
 14. Detalles visuales restantes: pantalla inferior del televisor, guirnalda de luces, patrón de hierba y polígono pendiente.
 15. Navegación e interacción funcional del menú y selección de opciones.
+
+S-16 cierra dos preguntas de las listas anteriores sin mover el recuento: el
+**chromakey del original** queda modelado en la ruta de texturas (regla medida
+sobre el ejecutable Glide y sin regresiones: solo el recorte esperado de 3
+píxeles) y la **topología 7×5** de los paneles del cielo queda validada sobre
+los 16 paneles reales. Las estrellas del menú proceden de los tiles del cielo
+y la guirnalda de luces no existe como geometría en MAP7, así que el criterio
+14 sigue pendiente por la pantalla del televisor y el resto de detalles, no
+por la guirnalda.
 
 ### Audio — 3/4
 

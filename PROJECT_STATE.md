@@ -8,8 +8,57 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-11-28 (S-15: el cielo original de MAP7, integrado y
-validado en el renderer DX11 con capturas reales)
+**Last updated:** 2026-11-30 (S-16: chromakey del original modelado, rejilla
+7×5 del cielo validada y límites visuales de MAP7 documentados)
+
+### S-16: chromakey, topología del cielo y límites visuales de MAP7 (2026-11-30)
+
+Detalle completo en
+[`docs/reports/scene/S16_MAP7_VISUAL_FIDELITY.md`](docs/reports/scene/S16_MAP7_VISUAL_FIDELITY.md).
+
+**Método.** S-16 cierra las preguntas que S-15 dejó abiertas sin repetir su
+investigación. Cada punto se resuelve por evidencia positiva (código o datos)
+o negativa (ausencia demostrada); nada se aproxima.
+
+**Chromakey.** El arranque del menú fija `grChromakeyMode(1)` +
+`grChromakeyValue(0)` y el emisor por polígono solo lo apaga para ARGB_4444
+(la textura trae alfa) y para el formato 0. La clave 0 descarta el texel
+**totalmente transparente** (alfa 0 y RGB 0), no cualquier negro. Se añade
+`gex_vfx_format_uses_chromakey` (YIQ_422 y ARGB_1555 sí; ARGB_4444 no), el
+banco deja el recorte en el alfa (ARGB_1555 con palabra `0x0000` → 0, el resto
+→ 255) y el atlas usa ese alfa. Medido en MAP7: los rótulos `600..607` tienen
+el bit de alfa a 1 en sus 4 096 texeles y **no** se recortan (igual que en la
+captura original, donde la pantalla del televisor es negra y opaca); solo cinco
+sprites (`5`, `403`, `417..419`) llevan fondo de palabra 0. Resultado: la
+captura difiere en **3 píxeles de 518 400** (borde de una hoja del decorado que
+pasa de negro opaco al fondo, el recorte que hace el original); el resto es
+idéntico y no hay regresión. `test_vfx` sube a **3 636 comprobaciones**.
+
+**Topología 7×5.** Los 48 triángulos de cada panel son 24 celdas de una rejilla
+7×5 (35 vértices). El orden no es uniforme: fila-mayor en los paneles 0, 1, 2 y
+4–9; la columna 0 va **primero** en los paneles 10–15 y **al final** en el
+panel 3. La emisión de S-15 ya era correcta. Se valida con un volcado
+independiente y con `test_map7_grid_topology`: 16 paneles × 24 celdas y los 48
+triángulos usados una sola vez. `test_sky` sube a **564 comprobaciones**.
+
+**Estrellas.** La clase `starz___` existe en el banco pero no está colocada
+entre los 151 objetos del nivel: las estrellas del menú están pintadas en los
+tiles del cielo (`325..365`) que S-15 ya emite. Sin código nuevo.
+
+**Guirnalda de luces.** No existe en MAP7: ninguna de las 19 clases es de
+luces, `tvmenu__` tiene un único modelo de 8 vértices y `tvbutn__` 20 modelos
+de 4/8 vértices; las capturas original y del port no la muestran. Se documenta
+como **no reproducible** y no se implementa.
+
+**Encuadre.** La cámara de S-15 no se modifica; la comparación ampliada del
+televisor mantiene la composición.
+
+**Alcance.** No se toca ningún ejecutable, asset ni fichero original. ByteMatch
+no registra correspondencias (implementación portable, no byte a byte). MAP7
+sigue en **10/15 (67 %)** y la barra principal en **10 %**: S-16 cierra
+preguntas con evidencia, pero no añade un elemento visual nuevo verificado.
+**Pendiente:** guirnalda (no reproducible), presentación del televisor, `u16`
+auxiliares del registro UV y campos de objeto sin identificar.
 
 ### S-15: el cielo original de MAP7 se dibuja en DX11 (2026-11-28)
 

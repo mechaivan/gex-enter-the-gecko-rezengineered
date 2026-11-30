@@ -1,3 +1,64 @@
+## 2026-11-30 - 0.0.0 - S-16: chromakey del original, topologia 7x5 y limites visuales de MAP7
+
+**Sintoma y metodo.** S-15 dejo abiertas cinco preguntas sobre la fidelidad
+visual de MAP7: estrellas, guirnalda de luces, orden de los 7 paneles
+especiales, chromakey y encuadre. S-16 las cierra por evidencia, sin repetir la
+investigacion de S-14/S-15 y sin aproximar geometria. No se ha modificado
+ningun ejecutable, asset ni fichero de la instalacion original.
+
+**Chromakey: mecanismo.** El arranque del menu (`FUN_004634f8`) fija
+`grChromakeyMode(1)` y `grChromakeyValue(0)`. El emisor por poligono
+(`FUN_004659da`) consulta el formato del registro de textura y solo apaga el
+chromakey para ARGB_4444 (`0x0C`, que trae alfa) y para el formato 0; YIQ_422
+(`1`) y ARGB_1555 (`0x0B`) lo mantienen activo. La clave se reduce a la palabra
+de 16 bits 0x0000 y el texel se compara ya expandido, con alfa: solo cae el
+texel **totalmente transparente** (alfa 0 y RGB 0), no cualquier negro.
+
+**Chromakey: implementacion y resultado.** Nuevo
+`gex_vfx_format_uses_chromakey` en `port/include/gex/vfx.h` +
+`port/src/asset/vfx.c` (1 para YIQ_422/ARGB_1555, 0 para ARGB_4444 y
+desconocidos). El banco (`port/src/asset/vfx_texture.c`) deja el recorte en el
+canal alfa: ARGB_1555 con palabra 0x0000 -> 0, el resto -> 255; YIQ_422 ->
+255; ARGB_4444 conserva el alfa decodificado. El atlas
+(`port/src/render/d3d11_texture.c`) usa el alfa muestreado tambien para esos
+formatos. En MAP7 los rotulos `600..607` tienen el bit de alfa a 1 en sus 4 096
+texeles y **no** se recortan; solo cinco sprites (`5`, `403`, `417..419`) llevan
+fondo de palabra 0. La captura final difiere de la de partida en **3 pixeles de
+518 400** (borde de una hoja del decorado que pasa de negro opaco al fondo, el
+recorte que hace el original); el resto es identico: el original tambien pinta
+opacas la pantalla del televisor y la ventana, y el fondo negro de los rotulos
+es original, no un artefacto del port.
+
+**Topologia 7x5.** Cada panel tiene 35 vertices y 48 triangulos = 24 celdas de
+una rejilla 7x5. El orden no es uniforme: fila-mayor en los paneles 0, 1, 2 y
+4-9; la columna 0 va **primero** en los paneles 10-15 (`v0..v6`) y **al final**
+en el panel 3 (`v28..v34`). Se valida con un volcado independiente y con
+`test_map7_grid_topology` en `port/tests/test_sky.c` (16 paneles, 24 celdas,
+48 triangulos usados una sola vez). La emision de S-15 no cambia: ya era
+correcta.
+
+**Estrellas y guirnalda.** La clase `starz___` existe en el banco pero no esta
+colocada entre los 151 objetos: las estrellas del menu van pintadas en los
+tiles del cielo (`325..365`) que S-15 ya emite. La guirnalda de luces no existe
+en MAP7: ninguna de las 19 clases es de luces, `tvmenu__` tiene un unico modelo
+de 8 vertices, `tvbutn__` 20 modelos de 4/8 vertices y las capturas original y
+del port no la muestran. Se documenta como no reproducible y no se implementa.
+
+**Encuadre.** La camara de S-15 no se toca; la comparacion ampliada de la zona
+del televisor mantiene la composicion.
+
+**Pruebas.** `build.ps1 test` completo en verde (exit 0); `test_sky` pasa a
+**564 comprobaciones** (+34) y `test_vfx` a **3 636** (+15), con la regla de
+formato, los rotulos opacos, el cielo opaco, los cinco sprites recortados y el
+alfa intermedio de ARGB_4444. Capturas en GPU real con
+`gexloop.exe --level MAP7.DFX --camera-path --menu --frames 900
+--screenshot ... --screenshot-frame 880`.
+
+**Alcance.** Sin correspondencias nuevas de ByteMatch (implementacion portable,
+no byte a byte). MAP7 se queda en **10/15 (67 %)** y la barra principal en
+**10 % (1/10)**: se cierran preguntas con evidencia, pero no se anade un
+elemento visual nuevo verificado.
+
 ## 2026-11-28 - 0.0.0 - S-15: el cielo original de MAP7 se dibuja en el renderer DX11
 
 **Sintoma y metodo.** S-14 dejo el cielo **localizado** (lista BG de 16 paneles en

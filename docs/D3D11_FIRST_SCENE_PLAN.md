@@ -4403,3 +4403,63 @@ prefijo; la pose final pasa de 65 a **89** texturas distintas.
 - `u16` auxiliares del registro UV y chromakey del original: sin confirmar; el
   port no los emula.
 - Culling por panel del original: no emulado (optimización, no cambia lo visible).
+
+
+## 32. S-16: chromakey, topología 7×5 y límites visuales de MAP7 (2026-11-30)
+
+Informe completo:
+[`reports/scene/S16_MAP7_VISUAL_FIDELITY.md`](reports/scene/S16_MAP7_VISUAL_FIDELITY.md).
+
+### 32.1 Qué cierra
+
+S-15 dejó cinco preguntas abiertas: estrellas, guirnalda, orden de los 7 paneles
+especiales, chromakey y encuadre. S-16 las cierra por evidencia, sin re-investigar
+el banco ni la emisión y sin aproximar geometría.
+
+### 32.2 Chromakey
+
+El arranque del menú fija `grChromakeyMode(1)` + `grChromakeyValue(0)` y el
+emisor por polígono lo apaga solo para ARGB_4444 (trae alfa) y para el formato 0;
+YIQ_422 y ARGB_1555 lo mantienen activo. La clave se reduce a la palabra de 16
+bits `0x0000` y se compara el texel expandido **con alfa**: solo cae el texel
+totalmente transparente (alfa 0 y RGB 0), no cualquier negro.
+
+| Fichero | Cambio |
+|---|---|
+| `port/include/gex/vfx.h` · `port/src/asset/vfx.c` | `gex_vfx_format_uses_chromakey`: 1 para YIQ_422/ARGB_1555, 0 para ARGB_4444 y desconocidos |
+| `port/src/asset/vfx_texture.c` | El banco deja el recorte en el alfa: ARGB_1555 palabra 0 → 0, resto → 255; YIQ_422 → 255; ARGB_4444 conserva su alfa |
+| `port/src/render/d3d11_texture.c` | El atlas usa el alfa muestreado también para esos formatos |
+
+En MAP7 los rótulos `600..607` llevan el bit de alfa a 1 en sus 4 096 texeles y
+no se recortan; solo cinco sprites (`5`, `403`, `417..419`) tienen fondo de
+palabra 0. La captura final difiere en **3 píxeles de 518 400** (borde de una
+hoja del decorado, el recorte que hace el original) y el resto es idéntico. El
+fondo negro de los rótulos es original: no era un artefacto del port.
+
+### 32.3 Topología 7×5
+
+35 vértices y 48 triángulos = 24 celdas por panel. Orden: fila-mayor en los
+paneles 0, 1, 2 y 4–9; columna 0 **primero** en 10–15 y **al final** en el
+panel 3. `test_map7_grid_topology` lo valida sobre los 16 paneles reales; la
+emisión de S-15 ya era correcta.
+
+### 32.4 Estrellas y guirnalda
+
+`starz___` existe en el banco pero no está colocado entre los 151 objetos: las
+estrellas van pintadas en los tiles del cielo (`325..365`). La guirnalda de
+luces no existe como geometría en MAP7 (ninguna de las 19 clases es de luces) y
+las capturas no la muestran: **no reproducible**, no se implementa.
+
+### 32.5 Verificación
+
+`build.ps1 test` completo en verde (exit 0); `test_sky` 564 comprobaciones y
+`test_vfx` 3 636. Capturas en GPU real con `gexloop.exe --level MAP7.DFX
+--camera-path --menu --frames 900 --screenshot ... --screenshot-frame 880`.
+
+### 32.6 Límites
+
+- Guirnalda de luces: no existe en los datos; requiere evidencia nueva.
+- Presentación del televisor: contenido de pantalla pendiente.
+- `u16` auxiliares del registro UV y campos de objeto sin identificar: no
+  bloquean la fidelidad actual.
+- MAP7 se queda en 10/15 (67 %); la barra principal, en 10 % (1/10).
