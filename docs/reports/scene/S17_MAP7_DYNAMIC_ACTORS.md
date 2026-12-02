@@ -149,7 +149,8 @@ fuera de cuadro.
 
 ## 4. La antorcha `tork____`, decodificada
 
-Clase en `imagen + 0x0DBF20`; 1 modelo en `+0x0DBF6C`.
+Clase en `imagen + 0x0DBF20`; el puntero de modelo en `+0x0DBF6C` apunta al
+registro del modelo en `+0x0DBF70`.
 
 | Campo | Valor |
 |---|---|
