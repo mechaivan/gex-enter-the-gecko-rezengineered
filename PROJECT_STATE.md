@@ -8,8 +8,71 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-11-30 (S-16: chromakey del original modelado, rejilla
-7×5 del cielo validada y límites visuales de MAP7 documentados)
+**Last updated:** 2026-12-01 (S-17: comportamiento dinámico de MAP7 auditado —
+llamas como flipbook de 5, cielo estático sin UFO, anfitrión animado y figura
+central estática)
+
+### S-17: comportamiento dinámico de MAP7 — llamas, Gex y el supuesto UFO (2026-12-01)
+
+Detalle completo en
+[`docs/reports/scene/S17_MAP7_DYNAMIC_ACTORS.md`](docs/reports/scene/S17_MAP7_DYNAMIC_ACTORS.md).
+
+**Método.** S-17 parte de la escena estática validada en S-16 y audita el
+movimiento real sobre una grabación de 241 fotogramas (640×480, 30 fps) del
+ejecutable original. Cada región se compara con MAD y con imágenes exactas; una
+animación solo se declara si el recorte aísla al actor. No se repite la
+investigación de S-14/S-15/S-16 ni se aproxima geometría.
+
+**Llamas.** La antorcha del menú **sí anima**: sobre 90 fotogramas tiene
+exactamente **5 imágenes** y la secuencia avanza siempre `0→1→2→3→4→0` (las
+repeticiones son fotogramas duplicados por la captura), un paso por fotograma
+dibujado, sin interpolación ni temporizador propio. La prueba estructural está
+en el `.DFX`: `tork____` tiene 23 v / 38 p / 3 subpartes; la 0 es el soporte
+(texturas 562/563/564 opacas) y las subpartes 1 y 2 son **dos quad billboard
+aditivos** (`mode = 1`) con las texturas **565** y **570**, separadas
+exactamente 5. `MAP7.VFX` contiene diez registros consecutivos `565..574`
+idénticos en formato (ARGB_1555), tamaño (8×16) y ratio: dos ventanas de 5. La
+llama de nivel `370` es una textura única de 32×32 y **no** anima: no se
+inventa una animación para ella.
+
+**UFO.** El cielo del menú es estático: MAD consecutiva máxima 0.665, mediana
+0.000, 3 imágenes exactas en 90 y **0 píxeles brillantes**. No hay objetos
+voladores ni platillo; las estrellas son los tiles `325..365` que S-15 ya
+emite.
+
+**Gex.** Hay dos figuras. La central, de espaldas tras el televisor, es
+**estática** (recorte 150×150: 5 imágenes en 241 fotogramas, MAD máxima 1.03).
+El **anfitrión de esmoquin** del borde derecho **anima de forma continua**
+(142 imágenes distintas en 241, MAD hasta 52.5). El menú reproduce la pose idle
+del anfitrión. Todas las clases de personaje tienen **1 subparte**, así que no
+hay articulación de subpartes: el mecanismo (transformación rígida o cambio de
+textura/UV) no está probado. Queda corregida la atribución anterior: el recorte
+`x=568..640` que se llamó "Gex de pie" contenía al anfitrión, no a la figura
+central.
+
+**START.** El rótulo parpadea entre la textura 600 (lavanda, media RGB
+27,24,45) y la 604 (roja, 51,8,1) en tramos de 9–10 fotogramas (≈0.32 s). Está
+medido, pero no se implementó para no alterar el fotograma estático validado.
+
+**Inventario.** 151 registros de objeto de 48 B: 115 con clase, 16 clases y 36
+vacíos. El registro solo tiene clase (`+0x00`) y dos offsets a la tabla de
+stride 12 (`+0x04`, `+0x20`); **no** contiene base ni posición. Clases: 55
+`tvbutn__`, 21 `tork____`, 8 `armsm___`, 6 `tvmenu__`, 5 `treburn_`, 4
+`tile____`, 4 `slim____`, 3 `speaker_`, 2 `guard___`, y una de `loadtv__`,
+`taxi____`, `start___`, `password`, `dork____`, `ctrlbutn`, `bobbox__`.
+
+**Implementación.** `gex/flame.h` + `flame.c` (ventanas de flipbook, portable),
+campo `mode` en `gex_actor_uv` y `test_flame` con **144 comprobaciones**. La
+suite completa queda en verde y la captura DX11 final es **byte a byte
+idéntica** a la de S-16 (1 555 200 bytes, 0 diferencias).
+
+**Alcance.** No se toca ningún ejecutable, asset ni fichero original. ByteMatch
+no registra correspondencias nuevas. MAP7 sigue en **10/15 (67 %)** y la barra
+principal en **10 % (1/10)**.
+**Pendiente/bloqueado:** la colocación de actores (base Q12 + posición) no
+está en el `.DFX` y el trazador aún no la ha devuelto; la identidad de clase
+del anfitrión, el mecanismo de su animación y el parpadeo de START quedan
+documentados como abiertos.
 
 ### S-16: chromakey, topología del cielo y límites visuales de MAP7 (2026-11-30)
 

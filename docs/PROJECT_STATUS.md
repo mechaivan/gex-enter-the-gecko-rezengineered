@@ -1,8 +1,8 @@
 # Panel de progreso — metodología y datos
 
-**Última revisión:** 2026-11-30  
+**Última revisión:** 2026-12-01  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-16 (chromakey del original modelado y topología 7×5 del cielo validada), commit pendiente de publicar en `dev/gex`.
+**Último hito incorporado:** S-17 (comportamiento dinámico de MAP7 auditado: llamas como flipbook de 5, cielo estático sin UFO y pose idle del anfitrión), commit pendiente de publicar en `dev/gex`.
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -105,6 +105,13 @@ los 16 paneles reales. Las estrellas del menú proceden de los tiles del cielo
 y la guirnalda de luces no existe como geometría en MAP7, así que el criterio
 14 sigue pendiente por la pantalla del televisor y el resto de detalles, no
 por la guirnalda.
+
+S-17 tampoco mueve el recuento: audita el movimiento real del menú y añade un
+**módulo portable de flipbook** probado (144 comprobaciones), pero no un
+elemento visual nuevo verificado en pantalla. Quedan demostrados el ciclo de 5
+de las antorchas, el cielo estático (sin UFO), la figura central inmóvil y la
+pose idle del anfitrión; el dibujo de los actores sigue bloqueado por su
+colocación, que el motor construye al cargar y no está en el `.DFX`.
 
 ### Audio — 3/4
 

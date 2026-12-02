@@ -1,3 +1,70 @@
+## 2026-12-01 - 0.0.0 - S-17: comportamiento dinamico de MAP7 (llamas, Gex y el supuesto UFO)
+
+**Sintoma y metodo.** S-16 dejo la escena de MAP7 visualmente cerrada, pero sin
+auditar que se mueve de verdad en el menu: llamas, animacion de Gex, objetos
+voladores del cielo y el resto de actores. S-17 graba el ejecutable original a
+640x480 y 30 fps durante 8.03 s (241 fotogramas) y mide cada region con MAD e
+imagenes exactas, aislando al actor para no atribuir a una figura el movimiento
+de otra. La estructura se contrasta con `MAP7.DFX`/`MAP7.VFX`, leidos en copia.
+No se repite la investigacion de S-14/S-15/S-16 y no se aproxima geometria.
+
+**Llamas: flipbook de 5.** La antorcha del menu tiene **exactamente 5 imagenes**
+en 90 fotogramas consecutivos y la secuencia avanza siempre `0 1 2 3 4 0` (las
+repeticiones `4,4`, `1,1`, `0,0` son fotogramas duplicados por la captura,
+nunca un salto atras): un paso por fotograma dibujado, sin interpolacion ni
+temporizador propio. La estructura lo confirma: `tork____` (23 v / 38 p / 3
+subpartes) tiene la subparte 0 como soporte (texturas 562/563/564, opacas) y las
+subpartes 1 y 2 como **dos quad billboard aditivos** (`mode = 1`) con las
+texturas **565** y **570**, separadas exactamente 5. `MAP7.VFX` contiene diez
+registros consecutivos `565..574` identicos en formato (ARGB_1555), tamano
+(8x16) y ratio: dos ventanas de 5. La llama de nivel `370` es una textura unica
+de 32x32 y **no** anima; no se le inventa una secuencia.
+
+**UFO: resultado negativo.** El recorte del cielo (380x130 durante 90
+fotogramas) es estatico: MAD consecutiva maxima **0.665**, mediana **0.000**,
+solo 3 imagenes exactas (ruido de compresion) y **0 pixeles brillantes**. No
+hay platillo, objetos voladores ni particulas; las estrellas son los tiles
+`325..365` que S-15 ya emite.
+
+**Gex: dos figuras, una anima.** La figura central de espaldas tras el
+televisor es **estatica** (recorte 150x150: 5 imagenes en 241 fotogramas, MAD
+maxima **1.03**). El **anfitrion de esmoquin** del borde derecho **anima de
+forma continua** (142 imagenes distintas en 241, MAD hasta **52.5**, 190 tramos
+de cambio): giros de cabeza y tronco, perfil/frente y boca. El menu reproduce la
+pose idle del anfitrion. Todas las clases de personaje tienen **1 subparte**, asi
+que lo visible **no** es articulacion de subpartes; el mecanismo exacto
+(transformacion rigida del actor o sustitucion de textura/UV) no esta probado.
+Queda corregida la atribucion anterior: el recorte `x=568..640` llamado "Gex de
+pie" contenia al anfitrion, no a la figura central.
+
+**START.** El rotulo alterna entre la textura 600 (lavanda, media RGB 27,24,45)
+y la 604 (roja, 51,8,1) en tramos de 9-10 fotogramas (aprox. 0.32 s): es el
+parpadeo del elemento seleccionado, medido pero no implementado para no alterar
+el fotograma estatico validado.
+
+**Inventario.** 151 registros de objeto de 48 B: 115 con clase, 16 clases y 36
+vacios. Clases: 55 `tvbutn__`, 21 `tork____`, 8 `armsm___`, 6 `tvmenu__`, 5
+`treburn_`, 4 `tile____`, 4 `slim____`, 3 `speaker_`, 2 `guard___`, y una de
+`loadtv__`, `taxi____`, `start___`, `password`, `dork____`, `ctrlbutn`,
+`bobbox__`. El registro solo tiene clase (`+0x00`) y dos offsets a la tabla de
+stride 12 (`+0x04`, `+0x20`); no contiene base ni posicion.
+
+**Implementacion y pruebas.** Nuevo modulo portable `gex/flame.h` +
+`port/src/asset/flame.c` (ventanas de flipbook), campo `mode` en
+`gex_actor_uv` (`port/include/gex/actor.h` y `port/src/asset/actor.c`) y
+`port/tests/test_flame.c` con **144 comprobaciones** (ciclo, errores, estructura
+de `tork____` y familia `565..574` del `.VFX`), registrado en `build.ps1`.
+`build.ps1 test` completo en verde. La captura DX11 final es **byte a byte
+identica** a la de S-16 (1 555 200 bytes, 0 diferencias): camara, geometria,
+cielo, texturas, chromakey y composicion no cambian.
+
+**Alcance.** Sin correspondencias nuevas de ByteMatch (implementacion portable,
+no byte a byte). MAP7 se queda en **10/15 (67 %)** y la barra principal en
+**10 % (1/10)**. Bloqueado: la colocacion de actores (base Q12 + posicion) no
+esta en el `.DFX` y el trazador aun no la ha devuelto; quedan abiertos la
+identidad de clase del anfitrion, el mecanismo de su animacion y el parpadeo de
+START.
+
 ## 2026-11-30 - 0.0.0 - S-16: chromakey del original, topologia 7x5 y limites visuales de MAP7
 
 **Sintoma y metodo.** S-15 dejo abiertas cinco preguntas sobre la fidelidad

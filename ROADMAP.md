@@ -4,7 +4,7 @@ Este documento presenta el plan del proyecto en lenguaje accesible. Los informes
 
 **Objetivo principal:** conseguir una primera versión nativa y jugable de *Gex: Enter the Gecko* para PC, basada en el comportamiento de la versión original y con un renderer Direct3D 11.
 
-**Estado a 2026-11-30:** fundamentos nativos implementados; escenario MAP7 y menú en integración, ya con el **cielo original de 16 paneles dibujado en DX11** (S-15) y el **chromakey del original modelado** (S-16); gameplay todavía pendiente. El camino a la primera build jugable DX11 está en **10% (1/10 hitos completos)**; el criterio y la lista de hitos están en [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
+**Estado a 2026-12-01:** fundamentos nativos implementados; escenario MAP7 y menú en integración, ya con el **cielo original de 16 paneles dibujado en DX11** (S-15), el **chromakey del original modelado** (S-16) y el **comportamiento dinámico auditado** (S-17: llamas como flipbook de 5, cielo estático sin UFO y anfitrión animado); gameplay todavía pendiente. El camino a la primera build jugable DX11 está en **10% (1/10 hitos completos)**; el criterio y la lista de hitos están en [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 ## Estados
 
@@ -48,6 +48,7 @@ MAP7 es el escenario que aparece durante la presentación del menú original. Ya
 - Primitivas 2D reutilizables.
 - Cielo original del nivel: 16 paneles, 768 triángulos, 41 texturas y sol, dibujado en DX11 (S-15).
 - Topología 7×5 del cielo validada y chromakey del original modelado en la ruta de texturas (S-16).
+- Comportamiento dinámico del menú auditado: llamas como flipbook de 5 texturas, cielo estático sin objetos voladores y pose idle del anfitrión (S-17). El módulo portable del flipbook está probado; su dibujo queda bloqueado por la colocación de los actores.
 
 **Trabajo pendiente:**
 
@@ -100,11 +101,11 @@ La lista íntegra y sus dependencias están en [MODERNIZATION_GOALS.md](MODERNIZ
 
 El siguiente foco continúa siendo cerrar MAP7 y el menú antes de ampliar el alcance:
 
-1. Documentar el estado visual del menú y decidir qué falta con evidencia (`docs/reports/scene/S16_MAP7_VISUAL_FIDELITY.md`).
+1. Resolver la colocación de los actores del menú (antorchas y anfitrión), que el motor construye al cargar y que no está en el `.DFX`; es el bloqueo para dibujarlos en DX11 (`docs/reports/scene/S17_MAP7_DYNAMIC_ACTORS.md`).
 2. Reproducir la guirnalda de luces solo si aparece una referencia que la sostenga.
 3. Medir el encuadre exacto de la presentación del menú.
 4. Resolver los detalles gráficos pendientes con evidencia, sin introducir cambios especulativos.
-5. Completar la interacción del menú y preparar la transición al primer nivel jugable.
+5. Completar la interacción del menú (incluido el parpadeo de START ya medido) y preparar la transición al primer nivel jugable.
 
 ## Criterios de avance
 

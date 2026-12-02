@@ -79,10 +79,10 @@
 
   <rect x="52" y="800" width="936" height="116" rx="13" fill="#111827" stroke="#334155"/>
   <text x="76" y="834" fill="#86efac" font-size="13" font-weight="700" letter-spacing="1.5">LATEST TECHNICAL MILESTONE</text>
-  <text x="76" y="863" fill="#f8fafc" font-size="17" font-weight="700">S-16 · Original MAP7 chromakey modeled and verified</text>
-  <text x="76" y="888" fill="#cbd5e1" font-size="13">7×5 sky-grid topology · measured chroma-key rule · verified on real GPU</text>
-  <text x="52" y="956" fill="#94a3b8" font-size="12">UPDATED 2026-11-30 · CRITERIA AND MILESTONES: docs/PROJECT_STATUS.md</text>
+  <text x="76" y="863" fill="#f8fafc" font-size="17" font-weight="700">S-17 · Original MAP7 dynamic behavior audited</text>
+  <text x="76" y="888" fill="#cbd5e1" font-size="13">5-frame flame flipbook · static sky, no UFO · animated host pose</text>
+  <text x="52" y="956" fill="#94a3b8" font-size="12">UPDATED 2026-12-01 · CRITERIA AND MILESTONES: docs/PROJECT_STATUS.md</text>
   <text x="988" y="956" fill="#94a3b8" font-size="12" text-anchor="end">10% = 1 OF 10 MILESTONES CLOSED</text>
   <text x="52" y="984" fill="#64748b" font-size="11">Partial milestones do not count. Research ≠ implementation ≠ validation. This is not a time estimate.</text>
-  <desc>Project dashboard current as of 2026-11-30. Technical documentation is organized in docs/reports and docs/audits; see docs/TECHNICAL_DOCUMENTATION_INDEX.md.</desc>
+  <desc>Project dashboard current as of 2026-12-01. Technical documentation is organized in docs/reports and docs/audits; see docs/TECHNICAL_DOCUMENTATION_INDEX.md.</desc>
 </svg>

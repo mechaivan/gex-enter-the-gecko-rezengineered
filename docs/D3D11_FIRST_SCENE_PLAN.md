@@ -4463,3 +4463,68 @@ las capturas no la muestran: **no reproducible**, no se implementa.
 - `u16` auxiliares del registro UV y campos de objeto sin identificar: no
   bloquean la fidelidad actual.
 - MAP7 se queda en 10/15 (67 %); la barra principal, en 10 % (1/10).
+
+
+## 33. S-17: comportamiento dinámico de MAP7 (2026-12-01)
+
+Informe completo:
+[`reports/scene/S17_MAP7_DYNAMIC_ACTORS.md`](reports/scene/S17_MAP7_DYNAMIC_ACTORS.md).
+
+### 33.1 Método
+
+Grabación del original a 640×480 y 30 fps durante 8.03 s (241 fotogramas).
+Cada región se compara con MAD y con imágenes exactas; una animación solo se
+declara si el recorte aísla al actor. La estructura se contrasta con
+`MAP7.DFX`/`MAP7.VFX`.
+
+### 33.2 Llamas
+
+Cinco imágenes en 90 fotogramas y ciclo estricto `0→1→2→3→4→0` (las
+repeticiones son fotogramas duplicados por la captura): un paso por fotograma
+dibujado, sin interpolación. `tork____` tiene 23 v / 38 p / 3 subpartes: soporte
+con texturas 562/563/564 opacas y dos quad billboard aditivos (`mode = 1`) con
+565 y 570, separados exactamente 5. `MAP7.VFX` 565..574 son diez registros
+ARGB_1555 de 8×16 idénticos: dos ventanas de 5. La textura 370 es una sola
+imagen de 32×32 y no anima.
+
+### 33.3 Cielo y UFO
+
+El cielo es estático (MAD consecutiva máx 0.665, mediana 0.000, 3 imágenes
+exactas y 0 píxeles brillantes). No hay objetos voladores: el supuesto UFO no
+existe en el menú.
+
+### 33.4 Gex
+
+La figura central de espaldas es estática (MAD máx 1.03 en 241 fotogramas). El
+anfitrión de esmoquin del borde derecho anima de forma continua (142 imágenes
+en 241, MAD hasta 52.5). Las clases de personaje tienen 1 subparte, así que no
+hay articulación de subpartes; el mecanismo exacto queda sin probar. Queda
+corregida la atribución del recorte `x=568..640`: era el anfitrión, no la
+figura central.
+
+### 33.5 Inventario y registro de objeto
+
+151 registros de 48 B, 115 con clase (16 clases) y 36 vacíos. El registro solo
+tiene clase (`+0x00`) y dos offsets a la tabla de stride 12 (`+0x04`,
+`+0x20`); no contiene base ni posición.
+
+### 33.6 Implementación y verificación
+
+| Fichero | Cambio |
+|---|---|
+| `port/include/gex/flame.h` · `port/src/asset/flame.c` | ventanas de flipbook portables (`565..569`, `570..574`) |
+| `port/include/gex/actor.h` · `port/src/asset/actor.c` | `gex_actor_uv.mode` (bits 14–15) |
+| `port/tests/test_flame.c` · `port/build.ps1` | 144 comprobaciones dentro de la suite |
+
+`build.ps1 test` completo en verde. La captura DX11 final es byte a byte
+idéntica a la de S-16 (1 555 200 bytes, 0 diferencias).
+
+### 33.7 Límites
+
+- Colocación de actores (base Q12 + posición): no está en el `.DFX`; el
+  trazador aún no la ha devuelto. Es el bloqueo para dibujar antorchas y
+  anfitrión en DX11.
+- Identidad de clase del anfitrión y mecanismo de su animación: abiertos.
+- Parpadeo del rótulo START (texturas 600/604, ~0.32 s): medido, no
+  implementado para no alterar el fotograma validado.
+- MAP7 se queda en 10/15 (67 %); la barra principal, en 10 % (1/10).
