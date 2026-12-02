@@ -116,6 +116,8 @@ typedef struct gex_actor_uv {
     uint8_t  v[3];
     uint16_t texture;         /* 14 bits */
     int8_t   layer;
+    uint16_t mode;            /* bits 14-15 de la palabra de textura:
+                               * 0 = opaca, 1 = aditiva (medido en S-17) */
 } gex_actor_uv;
 
 /*

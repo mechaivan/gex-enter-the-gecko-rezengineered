@@ -304,6 +304,7 @@ gex_actor_status gex_actor_read_uv(const uint8_t *image, size_t image_size,
      * tercero llevan valores que no son índices de textura (1 y 31). La capa
      * es el byte +0x0B del registro. */
     out->texture = actor_u16(image + poly->uv_ptr + 6u) & 0x3FFFu;
+    out->mode = (uint16_t)((actor_u16(image + poly->uv_ptr + 6u) >> 14) & 0x3u);
     out->layer = (int8_t)image[poly->uv_ptr + 0x0Bu];
     return GEX_ACTOR_OK;
 }

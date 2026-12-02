@@ -66,6 +66,7 @@ $cameraPathSrc = @((Join-Path $PSScriptRoot 'src/camera/camera_path.c'))
 $bspSrc = @((Join-Path $PSScriptRoot 'src/bsp/bsp.c'))
 $dfxBspSrc = @((Join-Path $PSScriptRoot 'src/asset/dfx.c'))
 $actorSrc = @((Join-Path $PSScriptRoot 'src/asset/actor.c'))
+$flameSrc = @((Join-Path $PSScriptRoot 'src/asset/flame.c'))
 $vfxSrc = @((Join-Path $PSScriptRoot 'src/asset/vfx.c'), (Join-Path $PSScriptRoot 'src/asset/vfx_decode.c'), (Join-Path $PSScriptRoot 'src/asset/vfx_texture.c'))
 $emitSrc = @((Join-Path $PSScriptRoot 'src/emit/emit.c'))
 $geometrySrc = @((Join-Path $PSScriptRoot 'src/geometry/geometry.c'))
@@ -124,6 +125,7 @@ if ($Target -in @('test', 'all')) {
     Run-Check (Build-Exe (Join-Path $PSScriptRoot 'tests/test_sky.c') 'test_sky.exe' (@((Join-Path $PSScriptRoot 'src/scene/sky.c')) + $emitSrc) @('-lm')) 'sky BG bank (S-15) checks'
     Run-Check (Build-Exe (Join-Path $PSScriptRoot 'tests/test_vfx.c') 'test_vfx.exe' ($vfxSrc + $emitSrc + $bspSrc + $cameraSrc + $dfxBspSrc) @('-lm')) 'VFX texture container (Module 4A) checks'
     Run-Check (Build-Exe (Join-Path $PSScriptRoot 'tests/test_actor.c') 'test_actor.exe' ($actorSrc + $dfxBspSrc)) 'actor class/model reader (S-4) checks'
+    Run-Check (Build-Exe (Join-Path $PSScriptRoot 'tests/test_flame.c') 'test_flame.exe' ($flameSrc + $actorSrc + $vfxSrc + $dfxBspSrc)) 'actor flame flipbook (S-17) checks'
     Run-Check (Build-Exe (Join-Path $PSScriptRoot 'tests/test_menu.c') 'test_menu.exe' ($menuSrc + $emitSrc)) 'menu scene (S-4) checks'
     Run-Check (Build-Exe (Join-Path $PSScriptRoot 'tests/test_comp2d.c') 'test_comp2d.exe' ($comp2dSrc + $emitSrc) @('-lm')) '2D compositor (S-13) checks'
     Run-Check (Build-Exe (Join-Path $PSScriptRoot 'tests/test_adpcm.c') 'test_adpcm.exe' $audioSrc) 'ADPCM checks'
