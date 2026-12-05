@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include "gex/asset/dfx.h"
+#include "gex/actor_scene.h"
 #include "gex/camera.h"
 #include "gex/camera_path.h"
 #include "gex/bsp.h"
@@ -51,6 +52,7 @@ typedef struct gex_scene_stats {
     size_t   sky_textures;         /* índices de textura distintos del banco */
     size_t   vertices;             /* vértices de la geometría */
     size_t   indices;              /* índices de la geometría */
+    size_t   actor_triangles;      /* triángulos de la capa de actores (S-18) */
     size_t   skipped_clipped;      /* descartados por profundidad */
     int32_t  view_cx;              /* centro de pantalla de la vista usada */
     int32_t  view_cy;
@@ -133,6 +135,18 @@ typedef struct gex_scene_level {
     gex_camera_path_node lookat_node;
     int lookat_finished;    /* su centinela ya se alcanzo */
     int16_t lookat_last[3]; /* ultimo objetivo valido (se conserva) */
+    /* Actores dinamicos del menu (S-18): anfitrion, lamparas, antorchas y
+     * OVNI. Se crean con `gex_scene_level_enable_actors`; mientras no se
+     * pidan, la escena no cambia respecto a S-17. `actor_triangles` es el
+     * numero de triangulos que la capa anadio al final de `emit` en la
+     * ultima emision (sufijo que se retira antes de re-emitir).
+     * `actor_frame` cuenta actualizaciones desde que se anadio el menu: es
+     * el reloj del flipbook y de la orbita del OVNI. */
+    gex_actor_scene *actors;
+    int actors_loaded;
+    size_t actor_triangles;
+    uint32_t actor_frame;
+    int menu_added;
     gex_scene_stats stats;
     int loaded;
 } gex_scene_level;
@@ -311,6 +325,38 @@ gex_scene_status gex_scene_camera_path_final_texture_usage(
  * GEX_SCENE_ERR_NOMEM / GEX_SCENE_ERR_GEOMETRY si falla la reconstrucción.
  */
 gex_scene_status gex_scene_level_add_menu(gex_scene_level *scene, int selected);
+
+/*
+ * Actores dinamicos del menu de MAP7 (S-18).
+ *
+ * `gex_scene_level_enable_actors` crea la capa a partir de la imagen del
+ * nivel ya cargado: el anfitrion `tuxgex2_` con la pose medida, las cuatro
+ * lamparas `slim____`, las dos antorchas `tork____` y el OVNI `dork____`.
+ * Es opcional: sin llamarla, la escena se comporta exactamente como en S-17.
+ * Devuelve GEX_SCENE_ERR_LOAD si el nivel no contiene esas clases (no se
+ * inventan actores) y GEX_SCENE_ERR_NOMEM si falta memoria.
+ *
+ * `gex_scene_level_actor_textures` copia los indices de textura del `.VFX`
+ * que necesitan los actores (incluidos los cinco fotogramas de cada llama).
+ *
+ * `gex_scene_level_add_actors` sustituye el sufijo de actores de la emision
+ * actual (los actores se dibujan despues del nivel y del menu, sin z-buffer)
+ * y reconstruye la geometria. `frame` cuenta actualizaciones desde que
+ * aparecio el menu y `ufo` permite dibujar el OVNI; el muestreo medido
+ * decide si en ese fotograma estaba visible.
+ *
+ * `gex_scene_level_actors_tick` es el atajo para el menu detenido: vuelve a
+ * emitir solo la capa de actores con la ultima matriz de emision, sin tocar
+ * el nivel ni el menu, y reconstruye la geometria. El llamador debe subir la
+ * malla a la GPU despues.
+ */
+gex_scene_status gex_scene_level_enable_actors(gex_scene_level *scene);
+size_t gex_scene_level_actor_textures(const gex_scene_level *scene,
+                                      uint16_t *dst, size_t capacity);
+gex_scene_status gex_scene_level_add_actors(gex_scene_level *scene,
+                                            uint32_t frame, int ufo);
+gex_scene_status gex_scene_level_actors_tick(gex_scene_level *scene,
+                                             uint32_t frame);
 
 /*
  * Declara qué texturas del `.VFX` del nivel tienen formato ARGB_4444 (S-7).

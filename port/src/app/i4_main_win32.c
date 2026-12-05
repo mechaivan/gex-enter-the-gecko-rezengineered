@@ -130,6 +130,8 @@ typedef struct i4_options {
     int no_sky;   /* 1 = no anteponer el cielo BG original del nivel (S-15) */
     uint64_t camera_freeze; /* muestra exacta en la que congelar la camara */
     int camera_freeze_set;  /* 1 = --camera-path-freeze presente */
+    uint64_t actor_frame;   /* reloj de actores para la captura (S-18) */
+    int actor_frame_set;    /* 1 = --actor-frame presente */
 } i4_options;
 
 static void usage(const char *exe)
@@ -161,6 +163,8 @@ static void usage(const char *exe)
            "sky is ON by default\n");
     printf("  --camera-path-freeze N  advance the camera path exactly N "
            "samples and freeze it (reproducible screenshots)\n");
+    printf("  --actor-frame N  with --menu, set the S-18 actor clock to N "
+           "(flame flipbook + UFO orbit) for a reproducible capture\n");
     printf("  (default: run until Escape or the window is closed)\n");
 }
 
@@ -222,6 +226,7 @@ typedef struct i4_camera_path {
     int frozen;         /* 1 = camara congelada (captura reproducible) */
     int error;          /* fallo de la re-emision */
     int menu;           /* 1 = anadir el menu del televisor al terminar */
+    int actors;         /* 1 = capa de actores S-18 activa */
 } i4_camera_path;
 
 /*
@@ -233,7 +238,30 @@ static int i4_camera_path_update(void *ctx)
     i4_camera_path *state = (i4_camera_path *)ctx;
     int step;
 
-    if (state->frozen || state->finished || state->error) {
+    if (state->frozen || state->error) {
+        return 0;
+    }
+    if (state->finished) {
+        /* S-18: con el menu detenido, el reloj de los actores sigue
+         * avanzando (flipbook de las antorchas y orbita del OVNI). Solo se
+         * re-emite la capa de actores; el nivel y el menu no se tocan. */
+        if (state->actors && state->menu && state->scene->menu_added) {
+            state->scene->actor_frame++;
+            if (gex_scene_level_actors_tick(state->scene,
+                                            state->scene->actor_frame) !=
+                GEX_SCENE_OK) {
+                fprintf(stderr, "error: actor tick failed\n");
+                state->error = 1;
+                return 1;
+            }
+            if (gex_d3d11_mesh_update(state->device,
+                                       &state->scene->geometry,
+                                       state->mesh) != GEX_D3D11_MESH_OK) {
+                fprintf(stderr, "error: mesh update failed (actors)\n");
+                state->error = 1;
+                return 1;
+            }
+        }
         return 0;
     }
 
@@ -313,6 +341,8 @@ static int parse_options(int argc, char **argv, i4_options *options)
     options->no_sky = 0;
     options->camera_freeze = 0;
     options->camera_freeze_set = 0;
+    options->actor_frame = 0;
+    options->actor_frame_set = 0;
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
@@ -340,6 +370,12 @@ static int parse_options(int argc, char **argv, i4_options *options)
                 return 0;
             }
             options->camera_freeze_set = 1;
+        } else if (strcmp(argv[i], "--actor-frame") == 0 && i + 1 < argc) {
+            if (!parse_u64(argv[++i], &options->actor_frame)) {
+                fprintf(stderr, "invalid --actor-frame value\n");
+                return 0;
+            }
+            options->actor_frame_set = 1;
         } else if (strcmp(argv[i], "--menu") == 0) {
             options->menu = 1;
         } else if (strcmp(argv[i], "--backdrop") == 0 && i + 1 < argc) {
@@ -760,6 +796,23 @@ int main(int argc, char **argv)
                     if (options.backdrop) {
                         i4_apply_backdrop(&scene);
                     }
+                    /* S-18: capa de actores del menu. No cambia la emision
+                     * inicial (el reloj empieza en 0); a partir del fotograma
+                     * 414 (primera muestra medida del OVNI) la trayectoria
+                     * anade anfitrion, lamparas, antorchas y OVNI. */
+                    if (options.camera_path && options.level_path != NULL) {
+                        if (gex_scene_level_enable_actors(&scene) ==
+                            GEX_SCENE_OK) {
+                            printf("actores: anfitrion tuxgex2_ + 4 "
+                                   "lamparas + 2 antorchas + OVNI (desde "
+                                   "el fotograma %u)\n",
+                                   (unsigned)GEX_ACTOR_SCENE_UFO_START_FRAME);
+                        } else {
+                            fprintf(stderr,
+                                    "aviso: no se pudo crear la capa de "
+                                    "actores\n");
+                        }
+                    }
                     mesh_status = gex_d3d11_mesh_create(
                         d3d11_dev.device, &scene.geometry, &d3d11_mesh);
                     if (mesh_status == GEX_D3D11_MESH_OK) {
@@ -928,6 +981,52 @@ int main(int argc, char **argv)
                                 }
                             }
                             used = idxs;
+                            /* S-18: las texturas de los actores no estan en
+                             * el recorrido de la trayectoria (los actores no
+                             * son geometria del BSP). Se ponen las primeras
+                             * para que el atlas las cubra siempre. */
+                            if (scene.actors_loaded) {
+                                uint16_t atex[GEX_ACTOR_SCENE_MAX_TEXTURES];
+                                size_t an = gex_scene_level_actor_textures(
+                                    &scene, atex, GEX_ACTOR_SCENE_MAX_TEXTURES);
+                                if (an > 0) {
+                                    uint32_t *prio = (uint32_t *)malloc(
+                                        ((size_t)used_count + an) *
+                                        sizeof(uint32_t));
+                                    if (prio != NULL) {
+                                        uint32_t total = 0, k, m;
+                                        int dup;
+                                        for (k = 0; k < an; k++) {
+                                            prio[total++] = atex[k];
+                                        }
+                                        for (k = 0; k < used_count; k++) {
+                                            dup = 0;
+                                            for (m = 0; m < an; m++) {
+                                                if (idxs[k] == atex[m]) {
+                                                    dup = 1;
+                                                    break;
+                                                }
+                                            }
+                                            if (!dup) {
+                                                prio[total++] = idxs[k];
+                                            }
+                                        }
+                                        free(idxs);
+                                        idxs = prio;
+                                        used_count = total;
+                                        if (used_count >
+                                            (uint32_t)
+                                                GEX_D3D11_TEXTURE_MAX_ENTRIES) {
+                                            used_count = (uint32_t)
+                                                GEX_D3D11_TEXTURE_MAX_ENTRIES;
+                                        }
+                                        used = idxs;
+                                        printf("actors: %zu texturas "
+                                               "prioritarias en el atlas\n",
+                                               an);
+                                    }
+                                }
+                            }
                             {
                                 uint64_t total = 0;
                                 uint64_t covered = 0;
@@ -1138,6 +1237,7 @@ int main(int argc, char **argv)
         path_state.frozen = 0;
         path_state.error = 0;
         path_state.menu = options.menu;
+        path_state.actors = scene.actors_loaded;
         /* Captura reproducible (S-8): avanzar exactamente N muestras antes
          * de entrar en el bucle y congelar la camara. Sin esta opcion el
          * numero de muestras por present depende del reloj y dos capturas
@@ -1151,6 +1251,28 @@ int main(int argc, char **argv)
                 }
             }
             path_state.frozen = 1;
+            /* S-18: captura reproducible con un reloj de actores concreto
+             * (flipbook + orbita del OVNI). Requiere el menu ya anadido. */
+            if (options.actor_frame_set && scene.menu_added) {
+                scene.actor_frame = (uint32_t)options.actor_frame;
+                if (gex_scene_level_actors_tick(&scene, scene.actor_frame) !=
+                    GEX_SCENE_OK) {
+                    fprintf(stderr, "error: actor tick failed (capture)\n");
+                    return 1;
+                }
+                if (gex_d3d11_mesh_update(d3d11_dev.device, &scene.geometry,
+                                          &d3d11_mesh) !=
+                    GEX_D3D11_MESH_OK) {
+                    fprintf(stderr, "error: mesh update failed (actors)\n");
+                    return 1;
+                }
+                /* 1071 = 1257 triangulos de actor menos los 186 del OVNI:
+                 * es el recuento medido del hueco (fotogramas 704-1577). */
+                printf("actors: frame %u (ovni %s)\n",
+                       (unsigned)scene.actor_frame,
+                       scene.stats.actor_triangles > 1071u ? "visible"
+                                                           : "oculto");
+            }
             printf("camera path: frozen at sample %u, pos=(%d, %d, %d) "
                    "euler=(%d, %d, %d)\n",
                    (unsigned)path_state.samples, path_cam.pos[0],

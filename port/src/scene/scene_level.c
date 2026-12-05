@@ -530,6 +530,11 @@ gex_scene_status gex_scene_level_load(gex_scene_level *scene, const char *path)
  * escena se puede re-emitir tantas veces como frames haga falta (es lo que
  * hace el juego en cada frame del vuelo).
  */
+static void scene_strip_actors(gex_scene_level *scene);
+static gex_scene_status scene_emit_actors(gex_scene_level *scene,
+                                          const gex_emit_matrix *mat,
+                                          uint32_t frame, int ufo);
+
 static gex_scene_status scene_emit_with_camera(gex_scene_level *scene,
                                                const gex_camera *cam)
 {
@@ -577,6 +582,10 @@ static gex_scene_status scene_emit_with_camera(gex_scene_level *scene,
     scene->emit_loaded = 1;
     scene->backdrop_in_emit = 0;
     scene->sky_in_emit = 0;
+    /* La emision se acaba de reconstruir sin actores: el sufijo anterior ya
+     * no existe y no se puede descontar. */
+    scene->actor_triangles = 0u;
+    scene->stats.actor_triangles = 0u;
     scene->stats.triangles = scene->emit.count;
     scene->stats.fog_triangles = scene->emit.fog_pass_count;
     scene->stats.view_cx = mat.cx;
@@ -593,6 +602,18 @@ static gex_scene_status scene_emit_with_camera(gex_scene_level *scene,
      * que el nivel, igual que el pase de fondo original). */
     scene->emit_matrix = mat;
     scene->emit_matrix_valid = 1;
+
+    /* S-18: la capa de actores se anade al final, con la misma matriz y el
+     * reloj de actores de este fotograma. Antes de la primera muestra
+     * medida del OVNI (frame 414) no se emite nada: el vuelo sigue siendo
+     * exactamente el de S-17. */
+    {
+        gex_scene_status ast = scene_emit_actors(scene, &mat,
+                                                 scene->actor_frame, 1);
+        if (ast != GEX_SCENE_OK) {
+            return ast;
+        }
+    }
 
     /* 4. Conversion a vertices e indices. */
     if (scene->geometry_loaded) {
@@ -641,6 +662,145 @@ static void scene_matrix_from_stats(const gex_scene_level *scene,
     mat->near_z = scene->stats.proj_near_z;
 }
 
+/* ------------------------------------------------------------------ */
+/* Actores dinamicos (S-18)                                            */
+/* ------------------------------------------------------------------ */
+
+/* Retira el sufijo de actores de la ultima emision. La capa se anade
+ * siempre al final de `emit` (despues del nivel y del menu), asi que el
+ * sufijo se localiza por su cuenta. */
+static void scene_strip_actors(gex_scene_level *scene)
+{
+    if (scene->actor_triangles == 0u) {
+        return;
+    }
+    if (scene->emit_loaded && scene->actor_triangles <= scene->emit.count) {
+        scene->emit.count -= scene->actor_triangles;
+    }
+    scene->actor_triangles = 0u;
+    scene->stats.actor_triangles = 0u;
+}
+
+/* Emite la capa de actores al final de `emit`. `frame` cuenta updates desde
+ * el menu y `ufo` permite el OVNI (su muestreo decide si estaba visible). */
+static gex_scene_status scene_emit_actors(gex_scene_level *scene,
+                                          const gex_emit_matrix *mat,
+                                          uint32_t frame, int ufo)
+{
+    size_t before;
+    gex_emit_status est;
+
+    if (!scene->actors_loaded || scene->actors == NULL) {
+        return GEX_SCENE_OK;
+    }
+    scene_strip_actors(scene);
+    /* Antes de la primera muestra medida del OVNI no hay actores: el vuelo
+     * queda identico a S-17. */
+    if (frame < GEX_ACTOR_SCENE_UFO_START_FRAME) {
+        return GEX_SCENE_OK;
+    }
+    before = scene->emit.count;
+    est = gex_actor_scene_emit(scene->actors, mat, frame, ufo, &scene->emit);
+    if (est != GEX_EMIT_OK) {
+        return (est == GEX_EMIT_ERR_NOMEM) ? GEX_SCENE_ERR_NOMEM
+                                           : GEX_SCENE_ERR_EMIT;
+    }
+    scene->actor_triangles = scene->emit.count - before;
+    scene->stats.actor_triangles = scene->actor_triangles;
+    return GEX_SCENE_OK;
+}
+
+/* Reconstruye la geometria tras cambiar solo la capa de actores. */
+static gex_scene_status scene_rebuild_geometry(gex_scene_level *scene)
+{
+    gex_geom_status gst;
+
+    if (scene->geometry_loaded) {
+        gex_geometry_free(&scene->geometry);
+        scene->geometry_loaded = 0;
+    }
+    scene_apply_blend(scene);
+    {
+        gex_scene_status bdst = scene_apply_layers(scene);
+        if (bdst != GEX_SCENE_OK) {
+            return bdst;
+        }
+    }
+    gst = gex_geometry_build(&scene->emit, &scene->geometry);
+    if (gst != GEX_GEOM_OK) {
+        return GEX_SCENE_ERR_GEOMETRY;
+    }
+    scene->geometry_loaded = 1;
+    {
+        size_t layers = scene_layer_prefix(scene);
+        scene->stats.triangles =
+            scene->emit.count >= layers ? scene->emit.count - layers : 0u;
+    }
+    scene->stats.vertices = scene->geometry.vertex_count;
+    scene->stats.indices = scene->geometry.index_count;
+    scene->stats.skipped_clipped = scene->geometry.skipped_clipped;
+    return GEX_SCENE_OK;
+}
+
+gex_scene_status gex_scene_level_enable_actors(gex_scene_level *scene)
+{
+    if (scene == NULL || !scene->loaded || !scene->container_loaded) {
+        return GEX_SCENE_ERR_ARG;
+    }
+    if (scene->actors_loaded) {
+        return GEX_SCENE_OK;
+    }
+    scene->actors = gex_actor_scene_create(scene->container.image,
+                                           scene->container.image_size);
+    if (scene->actors == NULL) {
+        return GEX_SCENE_ERR_LOAD;
+    }
+    scene->actors_loaded = 1;
+    return GEX_SCENE_OK;
+}
+
+size_t gex_scene_level_actor_textures(const gex_scene_level *scene,
+                                      uint16_t *dst, size_t capacity)
+{
+    if (scene == NULL || !scene->actors_loaded || scene->actors == NULL) {
+        return 0;
+    }
+    return gex_actor_scene_textures(scene->actors, dst, capacity);
+}
+
+gex_scene_status gex_scene_level_add_actors(gex_scene_level *scene,
+                                            uint32_t frame, int ufo)
+{
+    gex_emit_matrix mat;
+    gex_scene_status ast;
+
+    if (scene == NULL || !scene->loaded || !scene->emit_loaded) {
+        return GEX_SCENE_ERR_ARG;
+    }
+    if (!scene->actors_loaded || scene->actors == NULL) {
+        return GEX_SCENE_OK;
+    }
+    if (scene->emit_matrix_valid) {
+        mat = scene->emit_matrix;
+    } else {
+        scene_matrix_from_stats(scene, &mat);
+    }
+    ast = scene_emit_actors(scene, &mat, frame, ufo);
+    if (ast != GEX_SCENE_OK) {
+        return ast;
+    }
+    return scene_rebuild_geometry(scene);
+}
+
+gex_scene_status gex_scene_level_actors_tick(gex_scene_level *scene,
+                                             uint32_t frame)
+{
+    if (scene == NULL || !scene->loaded || !scene->emit_loaded) {
+        return GEX_SCENE_ERR_ARG;
+    }
+    return gex_scene_level_add_actors(scene, frame, scene->menu_added ? 1 : 0);
+}
+
 gex_scene_status gex_scene_level_add_menu(gex_scene_level *scene, int selected)
 {
     gex_menu_scene menu;
@@ -651,6 +811,9 @@ gex_scene_status gex_scene_level_add_menu(gex_scene_level *scene, int selected)
     if (scene == NULL || !scene->loaded || !scene->emit_loaded) {
         return GEX_SCENE_ERR_ARG;
     }
+    /* S-18: el sufijo de actores se retira antes de ordenar el nivel (si no,
+     * entraria en el ordenado del panel) y se vuelve a anadir al final. */
+    scene_strip_actors(scene);
     if (!gex_menu_scene_measured(&menu, selected)) {
         return GEX_SCENE_ERR_NOMEM;
     }
@@ -702,6 +865,24 @@ gex_scene_status gex_scene_level_add_menu(gex_scene_level *scene, int selected)
     if (est != GEX_EMIT_OK) {
         return (est == GEX_EMIT_ERR_NOMEM) ? GEX_SCENE_ERR_NOMEM
                                            : GEX_SCENE_ERR_EMIT;
+    }
+
+    /* S-18: con el menu ya colocado, los actores se anaden al final con el
+     * reloj que trae la trayectoria (428 al terminar): el OVNI conserva la
+     * fase medida y el flipbook sigue su curso. */
+    {
+        gex_emit_matrix amat;
+        gex_scene_status ast;
+        if (scene->emit_matrix_valid) {
+            amat = scene->emit_matrix;
+        } else {
+            scene_matrix_from_stats(scene, &amat);
+        }
+        scene->menu_added = 1;
+        ast = scene_emit_actors(scene, &amat, scene->actor_frame, 1);
+        if (ast != GEX_SCENE_OK) {
+            return ast;
+        }
     }
 
     if (scene->geometry_loaded) {
@@ -1016,6 +1197,10 @@ int gex_scene_level_camera_path_step(gex_scene_level *scene, gex_camera *cam) {
      *    cadena que usa el renderer D3D11. */
     gex_cam_update(cam);
 
+    /* S-18: el reloj de actores avanza con la trayectoria. La capa se emite
+     * con este contador; a partir de 414 incluye el OVNI. */
+    scene->actor_frame++;
+
     /* 5. Re-emision con la nueva camara: el BSP se vuelve a recorrer (la
      *    visibilidad depende de la camara) y la emision se rehace con la
      *    matriz nueva. */
@@ -1234,6 +1419,14 @@ void gex_scene_level_free(gex_scene_level *scene)
     free(scene->alpha_textures);
     scene->alpha_textures = NULL;
     scene->alpha_texture_count = 0;
+    if (scene->actors_loaded) {
+        gex_actor_scene_destroy(scene->actors);
+        scene->actors = NULL;
+        scene->actors_loaded = 0;
+    }
+    scene->actor_triangles = 0;
+    scene->actor_frame = 0;
+    scene->menu_added = 0;
     memset(&scene->stats, 0, sizeof(scene->stats));
     scene->loaded = 0;
 }
