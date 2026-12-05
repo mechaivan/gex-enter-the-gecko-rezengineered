@@ -408,7 +408,7 @@ declarado.
     `CHANGELOG.md`, `ROADMAP.md`, `docs/PROJECT_STATUS.md`,
     `docs/D3D11_FIRST_SCENE_PLAN.md`, los índices, `README.md`, `README_ES.md`
     y `docs/PROJECT_STATUS.svg`.
-11. **¿Qué se publicó?** Dos commits en `dev/gex` (código y documentación), sin
+11. **¿Qué se publicó?** Tres commits en `dev/gex` (código, documentación y límite del tono), sin
     *force-push*, sin ramas nuevas y sin tocar `main`; `HEAD` = `origin/dev/gex`
     y árbol limpio.
 
