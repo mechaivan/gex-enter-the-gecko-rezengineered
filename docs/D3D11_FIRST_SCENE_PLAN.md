@@ -4611,4 +4611,7 @@ emite y quedan 1 071. Suite completa en verde; capturas DX11 en 414, 428, 600,
   S-17) no está reconstruido.
 - El ancla del anfitrión es una reconstrucción; el encuadre exacto del menú
   sigue abierto.
+- El tono del anfitrión en DX11 sale algo más oscuro que el render offline con
+  las mismas texturas; se atribuye al muestreo de textura y al atlas y no se
+  ha corregido para no alterar el resto de la escena.
 - MAP7 sigue en 10/15 (67 %); la barra principal, en 10 % (1/10).

@@ -68,8 +68,10 @@ verde. Capturas DX11 reales en 414, 428, 600, 704 y 1 620.
 **Alcance.** MAP7 sigue en **10/15 (67 %)** y la barra principal en **10 %
 (1/10)**: los actores entran en el entregable 8 ya contado y el encuadre exacto
 del menú (entregable 13) sigue abierto. **Pendiente:** ciclo completo del idle
-(solo hay una pose medida), `depth buffer` para oclusiones, encuadre del menú,
-pantalla inferior del televisor y navegación funcional.
+(solo hay una pose medida), `depth buffer` para oclusiones, tono exacto del
+anfitrión en DX11 (la captura sale algo más oscura que el render offline con
+las mismas texturas), encuadre del menú, pantalla inferior del televisor y
+navegación funcional.
 
 ### S-17: comportamiento dinámico de MAP7 — llamas, Gex y el supuesto UFO (2026-12-01)
 

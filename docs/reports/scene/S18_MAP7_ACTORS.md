@@ -366,7 +366,12 @@ declarado.
 5. **Encuadre del menú.** Sin cambios respecto a S-16.
 6. **Pantalla inferior del televisor, guirnalda de luces y patrón de hierba.**
    Siguen en el entregable 14, sin cambios.
-7. **Navegación funcional del menú.** Fuera del alcance de S-18.
+7. **Tono del anfitrión en DX11.** La captura real sale algo más oscura que el
+   render offline con las mismas texturas (`319/441/444/446`). La diferencia se
+   atribuye al muestreo de textura y al atlas del pipeline y **no se ha
+   corregido** para no alterar el resto de la escena; el aspecto y la
+   colocación sí coinciden.
+8. **Navegación funcional del menú.** Fuera del alcance de S-18.
 
 ---
 
