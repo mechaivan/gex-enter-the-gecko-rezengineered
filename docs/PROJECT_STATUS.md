@@ -2,7 +2,7 @@
 
 **Última revisión:** 2026-12-05  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-18 (actores dinámicos de MAP7 dibujados en DX11: anfitrión `tuxgex2_`, cuatro farolas, dos antorchas con flipbook y OVNI `dork____` con órbita medida), commit pendiente de publicar en `dev/gex`.
+**Último hito incorporado:** S-18 (actores dinámicos de MAP7 dibujados en DX11: anfitrión `tuxgex2_`, cuatro farolas, dos antorchas con flipbook y OVNI `dork____` con órbita medida), publicado en `dev/gex`. La publicación quedó confirmada en el informe S-18: tres commits (código, documentación y límite del tono), sin modificar `main`.
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
