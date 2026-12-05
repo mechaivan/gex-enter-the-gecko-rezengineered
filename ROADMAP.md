@@ -4,7 +4,7 @@ Este documento presenta el plan del proyecto en lenguaje accesible. Los informes
 
 **Objetivo principal:** conseguir una primera versión nativa y jugable de *Gex: Enter the Gecko* para PC, basada en el comportamiento de la versión original y con un renderer Direct3D 11.
 
-**Estado a 2026-12-01:** fundamentos nativos implementados; escenario MAP7 y menú en integración, ya con el **cielo original de 16 paneles dibujado en DX11** (S-15), el **chromakey del original modelado** (S-16) y el **comportamiento dinámico auditado** (S-17: llamas como flipbook de 5, cielo estático sin UFO y anfitrión animado); gameplay todavía pendiente. El camino a la primera build jugable DX11 está en **10% (1/10 hitos completos)**; el criterio y la lista de hitos están en [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
+**Estado a 2026-12-05:** fundamentos nativos implementados; escenario MAP7 y menú en integración, ya con el **cielo original de 16 paneles dibujado en DX11** (S-15), el **chromakey del original modelado** (S-16), el **comportamiento dinámico auditado** (S-17) y los **actores del menú dibujados en DX11** (S-18: anfitrión `tuxgex2_`, cuatro farolas, dos antorchas con flipbook y OVNI `dork____` con órbita medida); gameplay todavía pendiente. El camino a la primera build jugable DX11 está en **10% (1/10 hitos completos)**; el criterio y la lista de hitos están en [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 ## Estados
 
@@ -48,13 +48,16 @@ MAP7 es el escenario que aparece durante la presentación del menú original. Ya
 - Primitivas 2D reutilizables.
 - Cielo original del nivel: 16 paneles, 768 triángulos, 41 texturas y sol, dibujado en DX11 (S-15).
 - Topología 7×5 del cielo validada y chromakey del original modelado en la ruta de texturas (S-16).
-- Comportamiento dinámico del menú auditado: llamas como flipbook de 5 texturas, cielo estático sin objetos voladores y pose idle del anfitrión (S-17). El módulo portable del flipbook está probado; su dibujo queda bloqueado por la colocación de los actores.
+- Comportamiento dinámico del menú auditado: llamas como flipbook de 5 texturas, cielo estático y pose idle del anfitrión (S-17).
+- **Actores del menú dibujados en DX11 (S-18):** anfitrión `tuxgex2_` con su pose medida, cuatro farolas `slim____`, dos antorchas `tork____` con flipbook, y OVNI `dork____` con su órbita medida, su hueco de 14,57 s y su reaparición. `test_actor_scene` con 741 comprobaciones y capturas reales.
 
 **Trabajo pendiente:**
 
 - Reproducir la guirnalda de luces (no existe como geometría en MAP7; requiere evidencia nueva).
 - Ajustar el encuadre con la cámara que usa el menú.
 - Completar la presentación del televisor y otros elementos pendientes.
+- Reconstruir el ciclo completo del idle del anfitrión (S-18 solo dispone de una pose medida).
+- Añadir *depth buffer* u oclusión para que los actores no tapen el nivel y el OVNI pueda pasar tras el televisor.
 - Implementar navegación y selección funcional de las opciones.
 
 El desglose técnico está en [D3D11_FIRST_SCENE_PLAN.md](docs/D3D11_FIRST_SCENE_PLAN.md), especialmente en sus últimas secciones.

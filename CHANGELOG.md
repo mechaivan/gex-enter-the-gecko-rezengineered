@@ -1,3 +1,58 @@
+## 2026-12-05 - 0.0.0 - S-18: actores dinamicos de MAP7 en DX11 (Gex de esmoquin y OVNI)
+
+**Sintoma y metodo.** S-17 habia concluido que el OVNI no existia y que todas
+las clases de personaje tenian una sola subparte. S-18 reabre el caso con tres
+fuentes nuevas: la tabla de objetos de 48 B de `MAP7.DFX` (`+0x0C` yaw,
+`+0x10` posicion 3xint16), un volcado en ejecucion del array de 40 subpartes del
+anfitrion y una traza de 280 muestras de la orbita del OVNI. La colocacion del
+anfitrion se reconstruye por retroproyeccion y se declara como tal. No se toca
+la camara, la geometria, el cielo ni las texturas ya validados.
+
+**Anfitrion `tuxgex2_`.** Clase `0xCD068`, modelo `0xCD0CC`: **334 vertices,
+615 poligonos, 40 subpartes**, radio 298, texturas `319/441/444/446/463/465` y
+506 poligonos con color plano. La escultura central `gex_____` de
+`(2850,175,22)` es estatica y no es el anfitrion. La pose idle sale de 40
+registros de 32 B (base 3x3 Q12 por columnas + 3 int32 de posicion de mundo) y
+se aplica a los vertices locales. El ancla `(2641,99,0)` se obtiene
+retroproyectando `(480,364)` de la referencia sobre `z=0` con la camara del
+fotograma 428; es una reconstruccion documentada (el anfitrion no esta en la
+tabla de objetos).
+
+**OVNI `dork____`.** Clase `0xD0834`, modelo `0xD0884`: 96 vertices, 186
+poligonos, 1 subparte, radio 715; registro `0x988C` en `(8692,-11413,-398)` con
+yaw `-2048`. La orbita medida tiene 280 muestras (32 848-59 980 ms, 25 Hz):
+primer pase de 121 muestras (290 fotogramas), hueco de dibujo de **14,57 s**
+(874 fotogramas) y segundo pase de 159 muestras (381 fotogramas). El port usa
+`muestra = (frame-414)*5/12`, dibuja en 414-703, oculta en 704-1577 y vuelve en
+1578-1958. La primera muestra cae al final del vuelo.
+
+**Farolas y antorchas.** Cuatro `slim____` en `(4276,-1094,97)`,
+`(5766,3325,-290)`, `(6272,2599,-290)` y `(3640,1270,97)`: son farolas, no el
+Gex (correccion a S-17). Dos `tork____` en `(4098,585,384)` y
+`(4098,-284,384)` con el flipbook `565..569`/`570..574`, un fotograma por
+actualizacion desde el 414.
+
+**Implementacion.** `gex/actor_scene.h` y `src/scene/actor_scene.c` (mallas,
+pose, orbita, flipbook y conversion de color), con `actor_pose_gex.h` y
+`actor_orbit_dork.h` generados. La capa se emite al final, despues del nivel y
+del menu; el sufijo se retira antes de re-emitir y `actor_triangles` se resetea
+al reconstruir la emision. El reloj avanza con la trayectoria; con el menu
+detenido solo se re-emite la capa de actores. La aplicacion prioriza las 43
+texturas de actor en el atlas y anade `--actor-frame N` para capturas
+reproducibles.
+
+**Verificacion.** `test_actor_scene` con **741 comprobaciones**: recuentos
+(615+380+76+186), puerta del reloj (0 en el 413, 1257 en el 414), ancla del
+anfitrion `x=[414..567] y=[74..381]`, hueco del OVNI en el 704 (1071
+triangulos) y flipbook (414: 565/570; 415: 566/571). Suite completa en verde.
+Capturas DX11 reales en 414, 428, 600, 704 y 1620.
+
+**Alcance.** MAP7 sigue en **10/15 (67 %)** y la barra principal en **10 %
+(1/10)**: los actores entran en el entregable 8 ya contado y el encuadre exacto
+del menu sigue abierto. **Pendiente:** ciclo completo del idle, depth buffer
+para oclusiones, encuadre del menu, pantalla inferior del televisor y
+navegacion funcional.
+
 ## 2026-12-01 - 0.0.0 - S-17: comportamiento dinamico de MAP7 (llamas, Gex y el supuesto UFO)
 
 **Sintoma y metodo.** S-16 dejo la escena de MAP7 visualmente cerrada, pero sin

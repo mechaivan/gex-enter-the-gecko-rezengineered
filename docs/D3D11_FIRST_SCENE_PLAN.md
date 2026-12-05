@@ -4528,3 +4528,87 @@ idéntica a la de S-16 (1 555 200 bytes, 0 diferencias).
 - Parpadeo del rótulo START (texturas 600/604, ~0.32 s): medido, no
   implementado para no alterar el fotograma validado.
 - MAP7 se queda en 10/15 (67 %); la barra principal, en 10 % (1/10).
+
+## 34. S-18: actores dinámicos de MAP7 en DX11 (2026-12-05)
+
+Informe completo:
+[`reports/scene/S18_MAP7_ACTORS.md`](reports/scene/S18_MAP7_ACTORS.md).
+
+> **Corrección de S-17.** Las secciones 33.3–33.5 describen el estado de
+> 2026-12-01. S-18 demuestra que el OVNI **sí** existe (`dork____`), que el
+> anfitrión es `tuxgex2_` con **40 subpartes** y que el registro de objeto de
+> 48 B **sí** contiene posición (`+0x10`, 3×int16) y orientación (`+0x0C`,
+> int16). Lo anterior se conserva como registro histórico.
+
+### 34.1 Tabla de objetos y colocación
+
+151 registros de 48 B en `0x7CCC + i·48`: clase en `+0x00`, offset auxiliar en
+`+0x04`, yaw `int16` en `+0x0C` (4096 = 360°) y posición `3×int16` en `+0x10`.
+Registros medidos: `tork____` `0x8F2C` `(4098,585,384)` yaw `-11`, `0x8F5C`
+`(4098,-284,384)` yaw `-2042`; `slim____` `0x979C` `(4276,-1094,97)`, `0x97CC`
+`(5766,3325,-290)`, `0x97FC` `(6272,2599,-290)`, `0x982C` `(3640,1270,97)`;
+`dork____` `0x988C` `(8692,-11413,-398)` yaw `-2048`; `tvmenu__` registro 57
+`(2900,-84,-528)` y rótulos 61–64 `(2758,412,115/143/170/198)`.
+
+### 34.2 Anfitrión `tuxgex2_`
+
+Clase `0xCD068`, modelo `0xCD0CC`: 334 vértices, 615 polígonos, 40 subpartes,
+radio 298; texturas `319` (92 pol.), `441/444/446` (4 cada una), `463` (3),
+`465` (2) y 506 polígonos con color plano del payload. La escultura central
+`gex_____` de `(2850,175,22)` es estática; el anfitrión se dibuja por la ruta
+del jugador y no está en la tabla de objetos.
+
+La pose idle es un volcado de **40 registros de 32 B**: 9 `int16` Q12 por
+columnas (base 3×3) + 3 `int32` de posición de mundo. Se aplica a los vértices
+locales de `tuxgex2_` (mismo esqueleto). El ancla se reconstruye
+retroproyectando `(480,364)` de la referencia sobre `z=0` con la cámara del
+fotograma 428 (`pos=(2243,487,196)`, `euler=(-29,0,2842)`): **(2641,99,0)**,
+profundidad 515. Es una reconstrucción declarada, no una lectura de runtime.
+
+### 34.3 OVNI `dork____`
+
+Clase `0xD0834`, modelo `0xD0884`: 96 vértices, 186 polígonos, 1 subparte,
+radio 715, caja local `[-559,-611,-280]..[560,612,417]`. Traza de **280
+muestras** (32 848–59 980 ms, 25 Hz): primer pase de 121 muestras (290
+fotogramas), hueco de dibujo de 37 649→52 215 ms (**14,57 s**, 874 fotogramas)
+y segundo pase de 159 muestras (381 fotogramas). Relación 12/5 (60/25 Hz):
+
+```
+muestra = (frame - 414) * 5 / 12
+```
+
+El OVNI se dibuja en 414–703, desaparece en 704–1577 y vuelve en 1578–1958;
+periodo 1 545 fotogramas. La primera muestra cae al final del vuelo (el trazado
+de actores empieza en 25 939 ms = fotograma 0).
+
+### 34.4 Farolas y antorchas
+
+Cuatro `slim____` (farolas; corrección a S-17) y dos `tork____` (23 v / 38 p /
+3 subpartes) con las ventanas de flipbook `565..569` y `570..574`, un fotograma
+por actualización desde el 414.
+
+### 34.5 Implementación y verificación
+
+| Fichero | Cambio |
+|---|---|
+| `port/include/gex/actor_scene.h` · `port/src/scene/actor_scene.c` | capa de actores: mallas, pose, órbita, flipbook y color del payload |
+| `port/src/scene/actor_pose_gex.h` | 40 registros de pose medidos |
+| `port/src/scene/actor_orbit_dork.h` | 280 muestras de órbita medidas |
+| `port/src/scene/scene_level.c` · `port/include/gex/scene_level.h` | emisión tras el nivel y el menú, sufijo idempotente, reloj y tick |
+| `port/src/app/i4_main_win32.c` | activación, 43 texturas prioritarias y `--actor-frame N` |
+| `port/tests/test_actor_scene.c` · `port/build.ps1` | 741 comprobaciones |
+
+Recuentos: 1 822 triángulos de nivel+menú + **1 257** de actor en el 428 (615
+anfitrión + 380 farolas + 76 antorchas + 186 OVNI). En el 704 el OVNI no se
+emite y quedan 1 071. Suite completa en verde; capturas DX11 en 414, 428, 600,
+704 y 1 620.
+
+### 34.6 Límites
+
+- Sin *depth buffer*: los actores tapan el nivel y el OVNI no puede ocultarse
+  tras el televisor.
+- Solo hay una pose idle medida; el ciclo completo (142 imágenes distintas en
+  S-17) no está reconstruido.
+- El ancla del anfitrión es una reconstrucción; el encuadre exacto del menú
+  sigue abierto.
+- MAP7 sigue en 10/15 (67 %); la barra principal, en 10 % (1/10).

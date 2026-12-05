@@ -1,8 +1,8 @@
 # Panel de progreso — metodología y datos
 
-**Última revisión:** 2026-12-01  
+**Última revisión:** 2026-12-05  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-17 (comportamiento dinámico de MAP7 auditado: llamas como flipbook de 5, cielo estático sin UFO y pose idle del anfitrión), commit pendiente de publicar en `dev/gex`.
+**Último hito incorporado:** S-18 (actores dinámicos de MAP7 dibujados en DX11: anfitrión `tuxgex2_`, cuatro farolas, dos antorchas con flipbook y OVNI `dork____` con órbita medida), commit pendiente de publicar en `dev/gex`.
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -83,7 +83,9 @@ El 100% se limita a estos fundamentos. No significa que el juego original esté 
 5. Atlas con cobertura de las texturas del vuelo, del cielo y del menú.
 6. Escala UV, conversión de color y mezcla por comando corregidas.
 7. Escena MAP7 dibujada en GPU real con la cámara del juego.
-8. Actor del menú, modelos de botones y rótulos integrados.
+8. Actor del menú, modelos de botones y rótulos integrados; S-18 añade el
+   anfitrión `tuxgex2_` con pose medida, cuatro farolas, dos antorchas con
+   flipbook y el OVNI `dork____` con órbita medida.
 9. Primitivas 2D reutilizables y capa de fondo conectada (S-13).
 10. Cielo original de MAP7 integrado en DX11: 16 paneles, 768 triángulos,
     41 texturas y sol, con pruebas y capturas reales (S-15).
@@ -112,6 +114,14 @@ elemento visual nuevo verificado en pantalla. Quedan demostrados el ciclo de 5
 de las antorchas, el cielo estático (sin UFO), la figura central inmóvil y la
 pose idle del anfitrión; el dibujo de los actores sigue bloqueado por su
 colocación, que el motor construye al cargar y no está en el `.DFX`.
+
+S-18 **corrige** aquella lectura: el OVNI existe (`dork____`) y el anfitrión es
+`tuxgex2_` con 40 subpartes. Los actores ya se dibujan en DX11 y la colocación
+de farolas, antorchas y OVNI sale de la tabla de objetos del `.DFX`; solo el
+ancla del anfitrión es una reconstrucción declarada. El recuento **no cambia**
+(10/15): los actores entran en el entregable 8, que ya estaba contado, y el
+encuadre exacto del menú (entregable 13) sigue abierto. Quedan pendientes el
+ciclo completo del idle, el *depth buffer* y la navegación funcional.
 
 ### Audio — 3/4
 

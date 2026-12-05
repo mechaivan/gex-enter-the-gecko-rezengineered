@@ -8,9 +8,68 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-01 (S-17: comportamiento dinámico de MAP7 auditado —
-llamas como flipbook de 5, cielo estático sin UFO, anfitrión animado y figura
-central estática)
+**Last updated:** 2026-12-05 (S-18: actores dinámicos del menú de MAP7 en DX11
+— anfitrión `tuxgex2_`, farolas, antorchas y OVNI `dork____` con órbita medida)
+
+### S-18: actores dinámicos de MAP7 en el port DX11 (2026-12-05)
+
+Detalle completo en
+[`docs/reports/scene/S18_MAP7_ACTORS.md`](docs/reports/scene/S18_MAP7_ACTORS.md).
+
+**Método.** S-18 reabre la conclusión de S-17 sobre el OVNI y audita los actores
+del menú con evidencia nueva: la tabla de objetos de 48 B del `.DFX`, un volcado
+en ejecución de las subpartes del anfitrión y una traza de 280 muestras de la
+órbita del OVNI. No se estima ninguna posición a ojo y no se toca la cámara, la
+geometría, el cielo ni las texturas ya validados.
+
+**Anfitrión.** El Gex animado es `tuxgex2_` de `MAP7.DFX` (clase `0xCD068`,
+modelo `0xCD0CC`): **334 vértices, 615 polígonos, 40 subpartes**, radio 298,
+texturas `319/441/444/446/463/465` y 506 polígonos con color plano del payload.
+La escultura central `gex_____` de `(2850,175,22)` es estática y no es el
+anfitrión. **Corrección a S-17:** las clases de personaje **no** tienen una
+subparte. La pose idle se reconstruye desde un volcado de **40 registros de
+32 B** (base 3×3 Q12 por columnas + 3 `int32` de posición de mundo) y se aplica
+a los vértices locales de `tuxgex2_`. Su ancla **(2641,99,0)** se obtiene
+retroproyectando el apoyo de los pies de la referencia, `(480,364)` en 512×384,
+sobre el plano `z=0` con la cámara medida del fotograma 428; es una
+**reconstrucción documentada**, no una lectura de runtime (el anfitrión lo
+coloca el código del jugador y no está en la tabla de objetos).
+
+**OVNI.** Sí existe: `dork____` (clase `0xD0834`, modelo `0xD0884`, 96
+vértices, 186 polígonos, 1 subparte, radio 715). Registro `0x988C` en
+`(8692,-11413,-398)` con `yaw = -2048`. La traza devuelve **280 muestras
+únicas** (32 848–59 980 ms, 25 Hz): primer pase de 121 muestras (290
+fotogramas), **hueco de dibujo de 14,57 s** (874 fotogramas) y segundo pase de
+159 muestras (381 fotogramas). El port mapea `muestra = (frame-414)·5/12`; el
+OVNI se dibuja en 414–703, desaparece en 704–1577 y vuelve en 1 578–1 958. La
+primera muestra coincide con el final del vuelo (fotograma 414).
+
+**Farolas y antorchas.** Cuatro `slim____` en `(4276,-1094,97)`,
+`(5766,3325,-290)`, `(6272,2599,-290)`, `(3640,1270,97)`: son farolas, no el
+anfitrión (corrección a S-17). Dos `tork____` en `(4098,585,384)` y
+`(4098,-284,384)`, con el flipbook `565..569`/`570..574` que avanza una textura
+por actualización desde el fotograma 414.
+
+**Implementación.** `gex/actor_scene.h` + `actor_scene.c` (mallas, pose,
+órbita, flipbook y color del payload), con los datos generados
+`actor_pose_gex.h` y `actor_orbit_dork.h`. La capa se emite después del nivel y
+del menú; el sufijo se retira antes de re-emitir y `actor_triangles` se resetea
+al reconstruir la emisión. El reloj avanza con la trayectoria y, con el menú
+detenido, solo se re-emite la capa de actores. La aplicación prioriza las 43
+texturas de actor en el atlas y añade `--actor-frame N` para capturas
+reproducibles.
+
+**Verificación.** `test_actor_scene` con **741 comprobaciones**: recuentos (615
++ 380 + 76 + 186), puerta del reloj (0 actores en el 413; 1 257 en el 414),
+ancla del anfitrión `x=[414..567] y=[74..381]`, hueco del OVNI en el 704
+(1 071 triángulos) y flipbook (414: 565/570; 415: 566/571). Suite completa en
+verde. Capturas DX11 reales en 414, 428, 600, 704 y 1 620.
+
+**Alcance.** MAP7 sigue en **10/15 (67 %)** y la barra principal en **10 %
+(1/10)**: los actores entran en el entregable 8 ya contado y el encuadre exacto
+del menú (entregable 13) sigue abierto. **Pendiente:** ciclo completo del idle
+(solo hay una pose medida), `depth buffer` para oclusiones, encuadre del menú,
+pantalla inferior del televisor y navegación funcional.
 
 ### S-17: comportamiento dinámico de MAP7 — llamas, Gex y el supuesto UFO (2026-12-01)
 

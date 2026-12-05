@@ -20,7 +20,8 @@ La raíz del repositorio está reservada para la presentación del proyecto y la
 - [S14 — Fondo del menú de MAP7: anillo de 16 paneles de cielo y emisor original](reports/scene/S14_MAP7_MENU_BACKGROUND.md)
 - [S15 — Cielo original de MAP7 implementado y validado en el renderer DX11](reports/scene/S15_MAP7_SKY_IMPLEMENTATION.md)
 - [S16 — Fidelidad visual de MAP7: chromakey, topología y límites demostrables](reports/scene/S16_MAP7_VISUAL_FIDELITY.md)
-- [S17 — Comportamiento dinámico de MAP7: llamas, Gex y el supuesto UFO](reports/scene/S17_MAP7_DYNAMIC_ACTORS.md)
+- [S17 - Comportamiento dinámico de MAP7: llamas, Gex y el supuesto UFO](reports/scene/S17_MAP7_DYNAMIC_ACTORS.md)
+- [S18 - Actores dinámicos de MAP7 en DX11: el Gex de esmoquin y el OVNI](reports/scene/S18_MAP7_ACTORS.md)
 
 ### R4 — Renderer y estabilidad D3D11
 - [Auditoría final R4](reports/r4/R4_AUDITORIA_FINAL.md)
