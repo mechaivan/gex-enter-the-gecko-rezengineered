@@ -79,8 +79,8 @@
 
   <rect x="52" y="800" width="936" height="116" rx="13" fill="#111827" stroke="#334155"/>
   <text x="76" y="834" fill="#86efac" font-size="13" font-weight="700" letter-spacing="1.5">LATEST TECHNICAL MILESTONE</text>
-  <text x="76" y="863" fill="#f8fafc" font-size="17" font-weight="700">S-18 · Original MAP7 dynamic actors drawn in DX11</text>
-  <text x="76" y="888" fill="#cbd5e1" font-size="13">tuxedo host tuxgex2_ · 4 lamps · 2 torches · UFO dork____ orbit</text>
+  <text x="76" y="863" fill="#f8fafc" font-size="17" font-weight="700">S-18 · MAP7 dynamic actors integrated in DX11 · visual polish remains</text>
+  <text x="76" y="888" fill="#cbd5e1" font-size="13">tuxedo host · 4 lamps · 2 animated torches · measured UFO orbit</text>
   <text x="52" y="956" fill="#94a3b8" font-size="12">UPDATED 2026-12-05 · CRITERIA AND MILESTONES: docs/PROJECT_STATUS.md</text>
   <text x="988" y="956" fill="#94a3b8" font-size="12" text-anchor="end">10% = 1 OF 10 MILESTONES CLOSED</text>
   <text x="52" y="984" fill="#64748b" font-size="11">Partial milestones do not count. Research ≠ implementation ≠ validation. This is not a time estimate.</text>
