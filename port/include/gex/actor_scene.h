@@ -50,6 +50,15 @@ extern "C" {
 #define GEX_ACTOR_SCENE_MAX_TEXTURES 64u
 
 /*
+ * Centinela "sin textura" de los poligonos planos de la capa de actores
+ * (S-19). El indice real es de 14 bits; 0x3FFF no existe en el .VFX de MAP7
+ * y la aplicacion lo excluye del atlas, asi que el shader no lo modula. Con
+ * el 0 anterior, el atlas incluia la textura 0 del .VFX (un muro de piedra)
+ * y la multiplicaba sobre toda la piel del anfitrion.
+ */
+#define GEX_ACTOR_NO_TEXTURE 0x3FFFu
+
+/*
  * Primer fotograma logico (contado desde el inicio de la trayectoria de
  * camara) en el que el trazador del original dibuja el OVNI: 414 de 428.
  * Antes de ese fotograma la capa de actores no emite nada, de modo que el

@@ -66,20 +66,29 @@ static const int32_t kTorchPosition[2][3] = {
     { 4098,  -284, 384},    /* registro 0x8F5C, yaw -2042 */
 };
 
+/* Tinte medido de los poligonos TEXTURADOS del anfitrion (S-19): la camisa
+ * del .VFX es blanca y la referencia de PC la muestra rosa (198,114,132), o
+ * sea (0.78, 0.45, 0.52) del color de la textura. `geometry.c` aplica
+ * min(2*c,255) a todo vertice, por eso el valor va ya dividido entre 2. */
+#define GEX_ACTOR_HOST_TINT 0xFF636942u /* (0x63,0x39,0x42) x2 = (198,114,132) */
+#define GEX_ACTOR_NO_TINT   0xFFFFFFFFu
+
+/* Ancla del anfitrion: origen de la pose medida (registro 0). Es el pie del
+ * actor en el mundo y el punto que NO se mueve al aplicar la escala 3/4. */
+static const int32_t kAnchor[3] = { 2850, 175, 22 };
+
 /*
- * Ancla del anfitrion. La pose medida (actor_pose_gex.h) es la del actor
- * `gex_____` de MAP7 en (2850,175,22). El anfitrion de esmoquin (`tuxgex2_`)
- * no esta en la tabla de objetos: lo coloca el codigo del juego. Su posicion
- * se reconstruye con la referencia del menu detenido (borde derecho, cabeza
- * a media altura, pies fuera del encuadre), la camara final medida y el plano
- * del suelo z=0: retroproyeccion de (480,364) -> (2641,99,0).
- *
- * Se conserva la orientacion del actor medido: la matriz raiz de la pose
- * mira hacia (+x,-y), que desde el ancla apunta al televisor, como en la
- * referencia. El sesgo solo traslada; no gira ni escala.
+ * Ancla del anfitrion (S-19). La pose medida (actor_pose_gex.h) se trazó sobre
+ * el objeto de la escultura `gex_____` y su registro 0 lleva la posicion de
+ * mundo de ese objeto: (2850,175,22), que es el pie de la figura en el plano
+ * del suelo. S-18 la sustituyo por una retroproyeccion de (480,364) en
+ * 512x384 que, con la camara medida del 428, cae en (2641,99,0) y proyecta
+ * otra vez sobre (480,364) = (960,728) en 1024x768: la esquina inferior
+ * derecha, no los pies. Medido en la referencia original de S-19, los pies
+ * estan en (640,600) de 1024x768 = (320,300) de 512x384, y el origen de la
+ * pose (2850,175,22) proyecta exactamente ahi (317,8 / 299,5). Por eso la
+ * pose se aplica **sin sesgo**: el ancla es su propio origen.
  */
-static const int32_t kHostPosition[3] = { 2641, 99, 0 };
-static const int32_t kHostPoseOrigin[3] = { 2850, 175, 22 };
 
 /* Base Q12 por columnas de la rotacion en z del registro (yaw -11 y -2042). */
 static const int16_t kTorchBasis[2][3][3] = {
@@ -255,13 +264,14 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
                              const int32_t pos[3],
                              const gex_actor_pose_entry *pose,
                              size_t pose_count,
-                             const int32_t *bias)
+                             const int32_t *bias, uint32_t tint)
 {
     gex_actor_class cls;
     gex_actor_model model;
     size_t base;
     uint32_t i;
     int32_t *owner = NULL;
+    int32_t *pivots = NULL;
 
     if (gex_actor_class_find(image, image_size, name, &cls) != GEX_ACTOR_OK) {
         return 0;
@@ -280,28 +290,40 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
         if (pose_count < model.subpart_count) {
             return 0;
         }
-        owner = (int32_t *)malloc((size_t)model.vertex_count * sizeof(*owner));
-        if (owner == NULL) {
+    }
+    /* S-19: `owner` y los pivotes se leen para TODOS los modelos, no solo
+     * para el posado: el vector +0x0C de la subparte es un desplazamiento
+     * local que hay que sumar antes de girar (las llamas de `tork____` lo
+     * necesitan; `slim____`, `dork____` y la subparte 0 de la antorcha lo
+     * tienen a cero). */
+    owner = (int32_t *)malloc((size_t)model.vertex_count * sizeof(*owner));
+    pivots = (int32_t *)calloc((size_t)model.subpart_count * 3u, sizeof(*pivots));
+    if (owner == NULL || (model.subpart_count != 0 && pivots == NULL)) {
+        free(owner);
+        free(pivots);
+        return 0;
+    }
+    for (i = 0; i < model.vertex_count; i++) {
+        owner[i] = -1;
+    }
+    for (i = 1; i < model.subpart_count; i++) {
+        gex_actor_subpart sub;
+        int32_t v;
+        if (gex_actor_read_subpart(image, image_size, &model, i, &sub) !=
+            GEX_ACTOR_OK) {
+            free(owner);
+            free(pivots);
             return 0;
         }
-        for (i = 0; i < model.vertex_count; i++) {
-            owner[i] = -1;
+        pivots[i * 3 + 0] = sub.pivot[0];
+        pivots[i * 3 + 1] = sub.pivot[1];
+        pivots[i * 3 + 2] = sub.pivot[2];
+        if (sub.first_vertex < 0 || sub.last_vertex < 0) {
+            continue;
         }
-        for (i = 1; i < model.subpart_count; i++) {
-            gex_actor_subpart sub;
-            int32_t v;
-            if (gex_actor_read_subpart(image, image_size, &model, i, &sub) !=
-                GEX_ACTOR_OK) {
-                free(owner);
-                return 0;
-            }
-            if (sub.first_vertex < 0 || sub.last_vertex < 0) {
-                continue;
-            }
-            for (v = sub.first_vertex; v <= sub.last_vertex; v++) {
-                if ((uint32_t)v < model.vertex_count) {
-                    owner[v] = (int32_t)i;
-                }
+        for (v = sub.first_vertex; v <= sub.last_vertex; v++) {
+            if ((uint32_t)v < model.vertex_count) {
+                owner[v] = (int32_t)i;
             }
         }
     }
@@ -314,6 +336,7 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
         if (gex_actor_vertex(image, image_size, &model, i, local) !=
             GEX_ACTOR_OK) {
             free(owner);
+            free(pivots);
             return 0;
         }
         if (pose != NULL) {
@@ -321,6 +344,7 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
             int32_t sub = owner[i];
             if (sub < 0) {
                 free(owner);
+                free(pivots);
                 return 0;
             }
             e = &pose[sub];
@@ -333,16 +357,41 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
                     world[k] += bias[k];
                 }
             }
-        } else if (basis == NULL) {
-            world[0] = local[0];
-            world[1] = local[1];
-            world[2] = local[2];
-        } else {
+            /* S-19: la pose trazada es la de la ESCULTURA `gex_____`, y sus
+             * pivotes incluyen la escala del objeto de la escultura, que es
+             * mayor que el esmoquin. Sin corregirlo el anfitrion salia 1,35x
+             * grande: caja 206x450 px (1024x768) frente a 148x333 de la
+             * referencia de PC. La escala medida (alto 333/450 = 0,740;
+             * ancho 148/206 = 0,718) se aplica como 3/4 sobre el ancla, que
+             * es el pie del actor, de modo que los pies no se mueven y todo
+             * lo demas baja. Ver S19_MAP7_ACTOR_FIDELITY.md. */
             for (k = 0; k < 3; k++) {
-                int32_t acc = (int32_t)basis[0][k] * local[0] +
-                              (int32_t)basis[1][k] * local[1] +
-                              (int32_t)basis[2][k] * local[2];
-                world[k] = actor_sar12(acc) + pos[k];
+                world[k] = kAnchor[k] +
+                           (int32_t)(((int64_t)(world[k] - kAnchor[k]) * 3) / 4);
+            }
+        } else {
+            int32_t local_pivot[3];
+            int32_t sub = owner[i];
+            local_pivot[0] = local[0];
+            local_pivot[1] = local[1];
+            local_pivot[2] = local[2];
+            if (sub >= 0) {
+                /* S-19: vector local de la subparte, sumado antes de girar. */
+                local_pivot[0] += pivots[sub * 3 + 0];
+                local_pivot[1] += pivots[sub * 3 + 1];
+                local_pivot[2] += pivots[sub * 3 + 2];
+            }
+            if (basis == NULL) {
+                world[0] = local_pivot[0];
+                world[1] = local_pivot[1];
+                world[2] = local_pivot[2];
+            } else {
+                for (k = 0; k < 3; k++) {
+                    int32_t acc = (int32_t)basis[0][k] * local_pivot[0] +
+                                  (int32_t)basis[1][k] * local_pivot[1] +
+                                  (int32_t)basis[2][k] * local_pivot[2];
+                    world[k] = actor_sar12(acc) + pos[k];
+                }
             }
         }
         for (k = 0; k < 3; k++) {
@@ -350,6 +399,7 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
         }
     }
     free(owner);
+    free(pivots);
     b->vcount += model.vertex_count;
 
     for (i = 0; i < model.polygon_count; i++) {
@@ -375,22 +425,55 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
             dst->texture = uv.texture;
             dst->mode = (uint8_t)uv.mode;
             dst->layer = uv.layer;
-            dst->color = 0xFFFFFFFFu;
+            /* S-19: el original NO dibuja los texturados con color blanco.
+             * La camisa (texturas 463/465, blancas en el .VFX) sale ROSA en la
+             * referencia de PC: (198,114,132) medidos sobre 1024x768. El
+             * factor medido es (0.78, 0.45, 0.52). No es un tinte inventado:
+             * sale de dividir el color medido entre el color de la textura.
+             *
+             * LIMITE CONOCIDO: un unico factor no explica tambien los pies
+             * planos (0x309B6800 crudo (155,104,0); original (224,111,47)):
+             * el original modula cada vertice con una rampa de luz de 256
+             * entradas que no esta ni en el modelo ni en la clase; vive en el
+             * ejecutable y todavia no se ha localizado. Hasta entonces el
+             * tinte se aplica SOLO al anfitrion y solo a sus texturados. */
+            dst->color = tint;
             for (k = 0; k < 3; k++) {
                 dst->u[k] = uv.u[k];
                 dst->v[k] = uv.v[k];
             }
         } else {
-            /* Payload 0x30RRGGBB: color RGB de pantalla. La tabla del
-             * original (0x555158, min(2c,255)) duplica el byte al construir
-             * el vertice, asi que se entrega la mitad exacta, igual que el
-             * panel del menu (S-4). */
+            /* Payload 0xAARRGGBB (S-19, confirmado con la referencia): el
+             * byte alto (0x30) no es alfa util, se fija opaco. El color se
+             * entrega a la MITAD porque `color_to_vertex` (geometry.c) aplica
+             * la tabla del original min(2*c,255) a todo vertice, tambien a
+             * los actores: la mitad del payload reproduce el valor crudo del
+             * original. Entregarlo sin dividir (probado) da neon sobresaturado,
+             * p. ej. verde (62,255,0) en vez de (30,144,0).
+             *
+             * Los grupos medidos y su region en la referencia original
+             * (1024x768, fotograma 428): 0x301F9000 piel verde (146 pol.),
+             * 0x309B6800 hocico/manos naranja (54), 0x301FBAE1 manos, pies
+             * y antebrazos (255; cian en el port, naranja en el original,
+             * ver limite de la rampa de luz en el informe), 0x3088004F
+             * detalle magenta (14), 0x305F5FBB / 0x303636BE / 0x300000AC
+             * detalles del ojo y del zapato.
+             *
+             * S-19: los poligonos planos NO llevan textura. Con textura 0 el
+             * atlas del nivel (que ahora recibe el 0 del actor) si contiene
+             * la textura 0 del .VFX, un muro de piedra gris, y el shader la
+             * multiplicaba sobre toda la piel: de ahi el tono oscuro y
+             * moteado. Se marca con 0x3FFF, el centinela "sin textura" que
+             * la aplicacion excluye del atlas. */
             uint32_t rgb = poly.uv_ptr;
             uint32_t r = (rgb >> 16) & 0xFFu;
             uint32_t g = (rgb >> 8) & 0xFFu;
             uint32_t bl = rgb & 0xFFu;
-            dst->color = 0xFF000000u | ((r >> 1) << 16) | ((g >> 1) << 8) |
-                         (bl >> 1);
+            dst->texture = GEX_ACTOR_NO_TEXTURE;
+            r /= 2u;
+            g /= 2u;
+            bl /= 2u;
+            dst->color = 0xFF000000u | (r << 16) | (g << 8) | bl;
         }
     }
     b->pcount += model.polygon_count;
@@ -466,7 +549,6 @@ gex_actor_scene *gex_actor_scene_create(const uint8_t *image,
 {
     gex_actor_scene *scene;
     mesh_builder b;
-    int32_t host_bias[3];
     int i;
 
     if (image == NULL || image_size == 0) {
@@ -477,14 +559,13 @@ gex_actor_scene *gex_actor_scene_create(const uint8_t *image,
         return NULL;
     }
 
-    /* Anfitrion: tuxgex2_ con la pose medida, trasladada a su ancla. */
-    for (i = 0; i < 3; i++) {
-        host_bias[i] = kHostPosition[i] - kHostPoseOrigin[i];
-    }
+    /* Anfitrion: tuxgex2_ con la pose medida; el registro 0 de la pose ya
+     * trae su posicion de mundo, asi que no se aplica sesgo. */
     memset(&b, 0, sizeof(b));
     if (!builder_add_model(&b, image, image_size, "tuxgex2_", NULL, NULL,
                            gex_actor_gex_host_pose,
-                           GEX_ACTOR_GEX_HOST_SUBPARTS, host_bias)) {
+                           GEX_ACTOR_GEX_HOST_SUBPARTS, NULL,
+                           GEX_ACTOR_HOST_TINT)) {
         builder_free(&b);
         goto fail;
     }
@@ -495,7 +576,7 @@ gex_actor_scene *gex_actor_scene_create(const uint8_t *image,
     for (i = 0; i < 4; i++) {
         if (!builder_add_model(&b, image, image_size, "slim____",
                                kIdentityBasis, kLampPosition[i], NULL, 0,
-                               NULL)) {
+                               NULL, GEX_ACTOR_NO_TINT)) {
             builder_free(&b);
             goto fail;
         }
@@ -507,7 +588,7 @@ gex_actor_scene *gex_actor_scene_create(const uint8_t *image,
     for (i = 0; i < 2; i++) {
         if (!builder_add_model(&b, image, image_size, "tork____",
                                kTorchBasis[i], kTorchPosition[i], NULL, 0,
-                               NULL)) {
+                               NULL, GEX_ACTOR_NO_TINT)) {
             builder_free(&b);
             goto fail;
         }
@@ -517,7 +598,8 @@ gex_actor_scene *gex_actor_scene_create(const uint8_t *image,
     /* OVNI: dork____, vertices locales; la orbita se aplica al emitir. */
     memset(&b, 0, sizeof(b));
     if (!builder_add_model(&b, image, image_size, "dork____", NULL, NULL,
-                           NULL, 0, NULL)) {
+                           NULL, 0, NULL,
+                           GEX_ACTOR_NO_TINT)) {
         builder_free(&b);
         goto fail;
     }
@@ -564,13 +646,57 @@ size_t gex_actor_scene_textures(const gex_actor_scene *scene, uint16_t *dst,
     return n;
 }
 
+/*
+ * S-19: las llamas de `tork____` son dos quads coplanares en el plano Y=0
+ * local (vertices 15..18 y 19..22, identicos) con `mode = 1`. En el original
+ * se dibujan como billboard que mira a la camara; vistos de canto
+ * desaparecen. El port los dejaba en el plano del modelo y la llama se
+ * reducia a una astilla palida (medido: 654 px amarillo (188,142,56) frente
+ * a 798 px naranja (191,76,81) de la referencia). Se proyectan los tres
+ * vertices sobre el plano de la camara que pasa por su centroide: conserva
+ * tamano y forma y elimina el canto. Solo afecta a poligonos `mode = 1`, que
+ * en MAP7 solo tiene la antorcha (4 triangulos de 38; el resto de clases del
+ * menu tiene 0, medido con s19_modes).
+ */
+static void actor_billboard(const gex_emit_matrix *mat, int16_t v[9])
+{
+    double r[3], u[3], c[3];
+    double rl, ul;
+    int k, j;
+
+    r[0] = mat->m[0]; r[1] = mat->m[1]; r[2] = mat->m[2];
+    u[0] = mat->m[3]; u[1] = mat->m[4]; u[2] = mat->m[5];
+    rl = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
+    ul = u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
+    if (rl <= 0.0 || ul <= 0.0) {
+        return;
+    }
+    for (k = 0; k < 3; k++) {
+        c[k] = ((double)v[k] + (double)v[3 + k] + (double)v[6 + k]) / 3.0;
+    }
+    for (k = 0; k < 3; k++) {
+        double d[3], x = 0.0, y = 0.0;
+        for (j = 0; j < 3; j++) {
+            d[j] = (double)v[k * 3 + j] - c[j];
+        }
+        for (j = 0; j < 3; j++) {
+            x += d[j] * r[j] / rl;
+            y += d[j] * u[j] / ul;
+        }
+        for (j = 0; j < 3; j++) {
+            double w = c[j] + x * r[j] + y * u[j];
+            v[k * 3 + j] = (int16_t)actor_clamp16(
+                (int32_t)(w >= 0.0 ? w + 0.5 : w - 0.5));
+        }
+    }
+}
+
 static gex_emit_status emit_mesh(const actor_mesh *mesh,
                                  const gex_emit_matrix *mat, uint32_t frame,
                                  const int16_t offset[3],
                                  gex_emit_output *out)
 {
     size_t i;
-    uint32_t white[3] = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
 
     for (i = 0; i < mesh->pcount; i++) {
         const actor_poly *p = &mesh->polys[i];
@@ -592,8 +718,19 @@ static gex_emit_status emit_mesh(const actor_mesh *mesh,
             flat[k * 3 + 1] = (int16_t)actor_clamp16(y);
             flat[k * 3 + 2] = (int16_t)actor_clamp16(z);
         }
-        st = gex_emit_project(mat, flat,
-                              p->textured ? white : &p->color, p->u, p->v,
+        if (p->mode == 1u) {
+            actor_billboard(mat, flat);
+        }
+        /* S-19: `gex_emit_project` copia TRES colores (uno por vertice) y
+         * `geometry.c` los aplica a cada esquina. El poligono plano del actor
+         * trae UN solo color; pasar `&p->color` leia los dos dwords
+         * siguientes del propio registro (campos y el poligono vecino) y los
+         * daba por color de los vertices 1 y 2: el modelo salia con un
+         * degradado casi negro que es el "moteado" de S-18. El original
+         * pinta el poligono entero con el mismo color. */
+        uint32_t flat_color[3] = {p->color, p->color, p->color};
+        st = gex_emit_project(mat, flat, flat_color,
+                              p->u, p->v,
                               p->texture, p->layer, (uint32_t)i, &tri);
         if (st != GEX_EMIT_OK) {
             return st;

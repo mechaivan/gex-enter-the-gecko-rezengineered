@@ -197,6 +197,41 @@ static void test_errors(const uint8_t *image, size_t size)
     CHECK(gex_actor_class_find(image, size, NULL, &cls) == GEX_ACTOR_ERR_ARG);
 }
 
+static void test_tork_pivots(const uint8_t *image, size_t size)
+{
+    gex_actor_class cls;
+    gex_actor_model model;
+    gex_actor_subpart sub;
+
+    CHECK(gex_actor_class_find(image, size, "tork____", &cls) == GEX_ACTOR_OK);
+    CHECK(gex_actor_model_read(image, size, &cls, 0, &model) == GEX_ACTOR_OK);
+    CHECK_EQ_U(model.subpart_count, 3);
+    /* S-19: el vector +0x0C es el desplazamiento local de la subparte. El
+     * poste no lo usa y las dos llamas suben 187 unidades hasta la boca. */
+    CHECK(gex_actor_read_subpart(image, size, &model, 0, &sub) == GEX_ACTOR_OK);
+    CHECK_EQ_I(sub.pivot[0], 0);
+    CHECK_EQ_I(sub.pivot[1], 0);
+    CHECK_EQ_I(sub.pivot[2], 0);
+    CHECK(gex_actor_read_subpart(image, size, &model, 1, &sub) == GEX_ACTOR_OK);
+    CHECK_EQ_I(sub.pivot[0], 0);
+    CHECK_EQ_I(sub.pivot[1], -17);
+    CHECK_EQ_I(sub.pivot[2], 187);
+    CHECK(gex_actor_read_subpart(image, size, &model, 2, &sub) == GEX_ACTOR_OK);
+    CHECK_EQ_I(sub.pivot[0], 0);
+    CHECK_EQ_I(sub.pivot[1], -12);
+    CHECK_EQ_I(sub.pivot[2], 187);
+
+    /* Las clases sin llama tienen el vector a cero: aplicarlo no las mueve. */
+    CHECK(gex_actor_class_find(image, size, "slim____", &cls) == GEX_ACTOR_OK);
+    CHECK(gex_actor_model_read(image, size, &cls, 0, &model) == GEX_ACTOR_OK);
+    CHECK(gex_actor_read_subpart(image, size, &model, 0, &sub) == GEX_ACTOR_OK);
+    CHECK_EQ_I(sub.pivot[2], 0);
+    CHECK(gex_actor_class_find(image, size, "dork____", &cls) == GEX_ACTOR_OK);
+    CHECK(gex_actor_model_read(image, size, &cls, 0, &model) == GEX_ACTOR_OK);
+    CHECK(gex_actor_read_subpart(image, size, &model, 0, &sub) == GEX_ACTOR_OK);
+    CHECK_EQ_I(sub.pivot[2], 0);
+}
+
 int main(void)
 {
     const char *path = find_map7();
@@ -215,6 +250,7 @@ int main(void)
     test_tvmenu(container.image, container.image_size);
     test_tvbutn(container.image, container.image_size);
     test_errors(container.image, container.image_size);
+    test_tork_pivots(container.image, container.image_size);
 
     /* La clase leída por offset y por nombre es la misma. */
     CHECK(gex_actor_class_find(container.image, container.image_size,

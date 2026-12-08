@@ -222,11 +222,94 @@ int main(void)
             }
             printf("anfitrion: x=[%d..%d] y=[%d..%d]\n", (int)min_x,
                    (int)max_x, (int)min_y, (int)max_y);
-            /* El ancla reconstruida (480,364) cae dentro de la silueta y
-             * los pies quedan en el tercio inferior del encuadre. */
-            CHECK(min_x <= 480 && max_x >= 480);
-            CHECK(min_y <= 364 && max_y >= 364);
-            CHECK(max_y <= 400);
+            /* S-19: la pose se aplica SIN sesgo, con el origen del propio
+             * registro (2850,175,22). Medido en la referencia de PC a
+             * 1024x768, los pies estan en (640,600) = (320,300) de 512x384 y
+             * la cabeza en (634,280) = (317,140); el ancla de S-18 (480,364)
+             * era una retroproyeccion equivocada y caia fuera del actor.
+             * Valores medidos de esta linea base (pose + escala 3/4):
+             * x=[281..356] y=[140..305] en 512x384 = x=[562..712]
+             * y=[280..610] en 1024x768; el original mide 148x333 px. */
+            CHECK(min_x >= 275 && min_x <= 288);
+            CHECK(max_x >= 350 && max_x <= 362);
+            CHECK(min_y >= 133 && min_y <= 147);
+            CHECK(min_y <= 300 && max_y >= 300);
+            CHECK(max_y >= 298 && max_y <= 312);
+        }
+
+        /* S-19: color plano en los TRES vertices y centinela de textura. */
+        {
+            size_t base = scene.emit.count - scene.actor_triangles;
+            size_t t, flat = 0, textured = 0, bad_color = 0;
+            for (t = base; t < base + 615u; t++) {
+                const gex_emit_triangle *tri = &scene.emit.tris[t];
+                if (tri->texture == GEX_ACTOR_NO_TEXTURE) {
+                    flat++;
+                    if (tri->color[0] != tri->color[1] ||
+                        tri->color[1] != tri->color[2]) {
+                        bad_color++;
+                    }
+                } else {
+                    textured++;
+                }
+            }
+            printf("anfitrion: planos=%u texturados=%u color_desigual=%u\n",
+                   (unsigned)flat, (unsigned)textured, (unsigned)bad_color);
+            /* 615 poligonos: 506 planos + 109 texturados (medidos). */
+            CHECK_EQ_U(flat, 506u);
+            CHECK_EQ_U(textured, 109u);
+            CHECK_EQ_U(bad_color, 0u);
+        }
+
+        /* S-19: la llama de cada antorcha. Los 76 triangulos de `tork____`
+         * van tras el anfitrion y las farolas, dos instancias de 38; en cada
+         * una los 34 primeros son el poste y los 4 ultimos la llama
+         * (mode = 1). El vector de subparte +0x0C sube las llamas 187
+         * unidades y el billboard las pone de cara a la camara: deben quedar
+         * por ENCIMA de la boca y con area no nula. */
+        {
+            size_t base = scene.emit.count - scene.actor_triangles + 615u +
+                          380u;
+            size_t inst;
+            for (inst = 0; inst < 2u; inst++) {
+                size_t body0 = base + inst * 38u;
+                size_t flame0 = body0 + 34u;
+                int32_t body_top = 100000, flame_top = 100000;
+                int32_t flame_bottom = -100000;
+                double area = 0.0;
+                size_t t;
+                int k;
+                for (t = body0; t < body0 + 34u; t++) {
+                    for (k = 0; k < 3; k++) {
+                        if (scene.emit.tris[t].y[k] < body_top) {
+                            body_top = scene.emit.tris[t].y[k];
+                        }
+                    }
+                }
+                for (t = flame0; t < flame0 + 4u; t++) {
+                    const gex_emit_triangle *tri = &scene.emit.tris[t];
+                    double ax = tri->x[1] - tri->x[0];
+                    double ay = tri->y[1] - tri->y[0];
+                    double bx = tri->x[2] - tri->x[0];
+                    double by = tri->y[2] - tri->y[0];
+                    CHECK(tri->texture >= 565u && tri->texture <= 574u);
+                    CHECK_EQ_U(tri->texture_mode, 1u);
+                    area += (ax * by - ay * bx) / 2.0;
+                    for (k = 0; k < 3; k++) {
+                        if (tri->y[k] < flame_top) flame_top = tri->y[k];
+                        if (tri->y[k] > flame_bottom) flame_bottom = tri->y[k];
+                    }
+                }
+                if (area < 0.0) area = -area;
+                printf("antorcha %u: boca_y=%d llama_y=[%d..%d] area=%.0f\n",
+                       (unsigned)inst, (int)body_top, (int)flame_top,
+                       (int)flame_bottom, area);
+                CHECK(flame_top < body_top);   /* la llama sobresale arriba */
+                CHECK(flame_bottom > flame_top);
+                /* Medido: 534 y 440 px2 de area proyectada. Sin billboard
+                 * los quads quedan casi de canto (astilla palida). */
+                CHECK(area > 400.0);
+            }
         }
     }
 

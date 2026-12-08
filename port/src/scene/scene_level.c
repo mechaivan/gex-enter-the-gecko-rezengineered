@@ -705,6 +705,19 @@ static gex_scene_status scene_emit_actors(gex_scene_level *scene,
         return (est == GEX_EMIT_ERR_NOMEM) ? GEX_SCENE_ERR_NOMEM
                                            : GEX_SCENE_ERR_EMIT;
     }
+    /* S-19: sin z-buffer el orden decide que cara tapa a cual. Se midieron
+     * las tres variantes sobre el fotograma 428 y la referencia de PC:
+     *
+     *   - orden por bucket descendente (maxz>>2 + 4*layer): el modelo queda
+     *     solido, pero las caras del cuello tapan el hocico y la mano, que
+     *     en el original son naranjas (0x309B6800) y salian cian/negras;
+     *   - orden por bucket ascendente: igual, con el traje perforado;
+     *   - orden del modelo (el del .DFX): hocico, cuello y manos ENCIMA y
+     *     naranjas, traje negro y patas verdes, como el original.
+     *
+     * Se conserva por tanto el orden del modelo, que es ademas el que usa el
+     * original para este actor (el anfitrion se dibuja como lista de
+     * subpartes, sin reordenar). El nivel, el panel y los rotulos no cambian. */
     scene->actor_triangles = scene->emit.count - before;
     scene->stats.actor_triangles = scene->actor_triangles;
     return GEX_SCENE_OK;

@@ -74,11 +74,19 @@ typedef enum gex_actor_status {
 } gex_actor_status;
 
 /* Subparte de un modelo: el emisor la usa para saltar polígonos y para
- * acotar el rango de vértices de un billboard. */
+ * acotar el rango de vértices de un billboard.
+ *
+ * `pivot` es el vector de 3 int16 de +0x0C (S-19): un desplazamiento LOCAL
+ * que se suma a los vértices de la subparte antes de girarlos. En `tork____`
+ * vale (0,0,0) para el poste y (0,-17,187) / (0,-12,187) para las dos
+ * subpartes de llama, que sin él quedan 187 unidades por debajo de la
+ * antorcha. El anfitrión también lo trae, pero su pose medida ya lo incluye.
+ * `slim____` y `dork____` lo tienen a cero. */
 typedef struct gex_actor_subpart {
     int16_t last_polygon;  /* +0x06: -1 = subparte sin dibujo */
     int16_t first_vertex;  /* +0x08 */
     int16_t last_vertex;   /* +0x0A */
+    int16_t pivot[3];      /* +0x0C: desplazamiento local (S-19) */
 } gex_actor_subpart;
 
 /* Descriptor de modelo (0x30 B en la imagen). */

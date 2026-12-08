@@ -30,6 +30,7 @@
 #define SUB_LAST_POLYGON 0x06u
 #define SUB_FIRST_VERTEX 0x08u
 #define SUB_LAST_VERTEX  0x0Au
+#define SUB_PIVOT        0x0Cu
 
 static int actor_in_range(size_t image_size, uint32_t offset, size_t len)
 {
@@ -270,6 +271,9 @@ gex_actor_status gex_actor_read_subpart(const uint8_t *image, size_t image_size,
     out->last_polygon = actor_s16(image + offset + SUB_LAST_POLYGON);
     out->first_vertex = actor_s16(image + offset + SUB_FIRST_VERTEX);
     out->last_vertex = actor_s16(image + offset + SUB_LAST_VERTEX);
+    out->pivot[0] = actor_s16(image + offset + SUB_PIVOT);
+    out->pivot[1] = actor_s16(image + offset + SUB_PIVOT + 2);
+    out->pivot[2] = actor_s16(image + offset + SUB_PIVOT + 4);
     return GEX_ACTOR_OK;
 }
 
