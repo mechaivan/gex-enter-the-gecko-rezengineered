@@ -4,7 +4,7 @@ Este documento presenta el plan del proyecto en lenguaje accesible. Los informes
 
 **Objetivo principal:** conseguir una primera versión nativa y jugable de *Gex: Enter the Gecko* para PC, basada en el comportamiento de la versión original y con un renderer Direct3D 11.
 
-**Estado a 2026-12-05:** fundamentos nativos implementados; escenario MAP7 y menú en integración, ya con el **cielo original de 16 paneles dibujado en DX11** (S-15), el **chromakey del original modelado** (S-16), el **comportamiento dinámico auditado** (S-17) y los **actores del menú dibujados en DX11** (S-18: anfitrión `tuxgex2_`, cuatro farolas, dos antorchas con flipbook y OVNI `dork____` con órbita medida); gameplay todavía pendiente. El camino a la primera build jugable DX11 está en **10% (1/10 hitos completos)**; el criterio y la lista de hitos están en [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
+**Estado a 2026-12-08:** fundamentos nativos implementados; escenario MAP7 y menú en integración, ya con el **cielo original de 16 paneles dibujado en DX11** (S-15), el **chromakey del original modelado** (S-16), el **comportamiento dinámico auditado** (S-17), los **actores del menú dibujados en DX11** (S-18: anfitrión `tuxgex2_`, cuatro farolas, dos antorchas con flipbook y OVNI `dork____` con órbita medida) y su **fidelidad visual corregida** (S-19); gameplay todavía pendiente. El camino a la primera build jugable DX11 está en **10% (1/10 hitos completos)**; el criterio y la lista de hitos están en [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 ## Estados
 
@@ -50,6 +50,7 @@ MAP7 es el escenario que aparece durante la presentación del menú original. Ya
 - Topología 7×5 del cielo validada y chromakey del original modelado en la ruta de texturas (S-16).
 - Comportamiento dinámico del menú auditado: llamas como flipbook de 5 texturas, cielo estático y pose idle del anfitrión (S-17).
 - **Actores del menú dibujados en DX11 (S-18):** anfitrión `tuxgex2_` con su pose medida, cuatro farolas `slim____`, dos antorchas `tork____` con flipbook, y OVNI `dork____` con su órbita medida, su hueco de 14,57 s y su reaparición. `test_actor_scene` con 741 comprobaciones y capturas reales.
+- **Fidelidad visual de los actores (S-19):** color plano en los tres vértices del triángulo, centinela de textura para los planos, orden del modelo en lugar de reordenar por bucket, ancla restaurada al origen de la pose, escala 3/4 (la pose trazada era la de la escultura), tinte medido de los texturados del anfitrión y llama de las antorchas con su pivote `+0x0C` y billboard de cara a la cámara. La caja del anfitrión queda en 150x330 px frente a 148x333 de la referencia; `test_actor_scene` con 768 comprobaciones y `test_actor` con 103. Sigue sin *depth buffer*: la oclusión se resuelve por orden.
 
 **Trabajo pendiente:**
 

@@ -1,8 +1,8 @@
 # Panel de progreso — metodología y datos
 
-**Última revisión:** 2026-12-05  
+**Última revisión:** 2026-12-08  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-18 (actores dinámicos de MAP7 dibujados en DX11: anfitrión `tuxgex2_`, cuatro farolas, dos antorchas con flipbook y OVNI `dork____` con órbita medida), publicado en `dev/gex`. La publicación quedó confirmada en el informe S-18: tres commits (código, documentación y límite del tono), sin modificar `main`.
+**Último hito incorporado:** S-19 (fidelidad visual de los actores de MAP7: color plano en los tres vértices, centinela de textura, orden del modelo, ancla y escala 3/4 del anfitrión, tinte medido de sus texturados, y pivote `+0x0C` y billboard de la llama de las antorchas), publicado en `dev/gex` en dos commits (código y documentación), sin modificar `main`. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10.
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -85,7 +85,11 @@ El 100% se limita a estos fundamentos. No significa que el juego original esté 
 7. Escena MAP7 dibujada en GPU real con la cámara del juego.
 8. Actor del menú, modelos de botones y rótulos integrados; S-18 añade el
    anfitrión `tuxgex2_` con pose medida, cuatro farolas, dos antorchas con
-   flipbook y el OVNI `dork____` con órbita medida.
+   flipbook y el OVNI `dork____` con órbita medida. S-19 corrige su fidelidad
+   visual: color plano en los tres vértices, centinela de textura, orden del
+   modelo, ancla y escala 3/4 del anfitrión, tinte medido de sus texturados
+   (caja 150x330 px frente a 148x333 de la referencia), y pivote y billboard de
+   la llama de las antorchas.
 9. Primitivas 2D reutilizables y capa de fondo conectada (S-13).
 10. Cielo original de MAP7 integrado en DX11: 16 paneles, 768 triángulos,
     41 texturas y sol, con pruebas y capturas reales (S-15).

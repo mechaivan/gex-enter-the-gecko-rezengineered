@@ -8,8 +8,59 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-05 (S-18: actores dinámicos del menú de MAP7 en DX11
-— anfitrión `tuxgex2_`, farolas, antorchas y OVNI `dork____` con órbita medida)
+**Last updated:** 2026-12-08 (S-19: fidelidad visual de los actores dinámicos de
+MAP7 — color plano en tres vértices, centinela de textura, orden del modelo,
+ancla, escala 3/4 y tinte medido del anfitrión, pivote y billboard de la llama)
+
+### S-19: fidelidad visual de los actores dinámicos de MAP7 (2026-12-07/08)
+
+Detalle completo en
+[`docs/reports/scene/S19_MAP7_ACTOR_FIDELITY.md`](docs/reports/scene/S19_MAP7_ACTOR_FIDELITY.md).
+
+**Método.** Auditoría contra la captura real del menú original de PC
+(1024×768, `GEX3D.EXE` con nGlide + `gdigrab`), comparando cajas, medias de
+color de región (el muestreo de Glide es 16 bits con dithering) y los datos del
+`.DFX`. No se ajusta ningún color a ojo: cada constante sale de una medida y
+cada medida está en el informe.
+
+**Siete correcciones.** (1) `gex_emit_project` copia **tres** colores y
+`actor_scene.c` pasaba `&p->color`: los vértices 1 y 2 leían los dwords
+siguientes del registro y salían casi negros — el "moteado" de S-18. (2) Los
+planos del actor se emitían con **textura 0**, y el atlas del nivel contenía la
+textura 0 del `.VFX` (un muro gris) que el shader multiplicaba sobre la piel:
+se introduce el centinela `GEX_ACTOR_NO_TEXTURE` (`0x3FFF`). (3) El "smoking
+deformado" era el **orden**: se probaron bucket descendente, ascendente y orden
+del modelo, y solo el del modelo deja hocico, cuello y manos por encima. (4) El
+**ancla** vuelve a ser el origen de la pose `(2850,175,22)` (proyecta a los
+pies, `(634,598)` de 1024×768); la retroproyección de S-18 caía en la esquina
+del encuadre. (5) La pose trazada es la de la **escultura `gex_____`** e
+incluye su escala de objeto: el anfitrión salía **1,35× grande** (206×450 px
+frente a 148×333 del original) y se corrige con **3/4 sobre el ancla**
+(150×330 px, dentro de 2 px del original). (6) Los texturados del anfitrión no
+van en blanco: la camisa `463`/`465` es blanca en el `.VFX` y sale **rosa**
+`(198,114,132)` en la referencia, así que se aplica el factor medido
+`(0,78/0,45/0,52)` (`GEX_ACTOR_HOST_TINT`). (7) La llama de `tork____` estaba
+187 unidades por debajo de su sitio y de canto: el vector local `+0x0C` de las
+subpartes de llama (`(0,-17,187)` y `(0,-12,187)`) no se aplicaba y los quads
+`mode = 1` no se dibujaban como billboard. Ahora el vector se lee y se suma
+antes de girar, y esos triángulos se proyectan sobre el plano de la cámara: la
+llama queda sobre la boca con 534 y 440 px² de área proyectada.
+
+**Antorchas y farolas.** Sus posiciones y su geometría son correctas (dos
+antorchas `tork____` en `(4098,585,384)` y `(4098,-284,384)`; cuatro farolas
+`slim____` en `(3640,1270,97)`, `(4276,-1094,97)`, `(5766,3325,-290)` y
+`(6272,2599,-290)`; 38 y 95 polígonos por instancia). Con el pivote y el
+billboard la llama ya está sobre la boca; el tono queda más claro que el
+original (`(183,136,66)` frente a `(170,83,56)`) y el poste de la farola es
+grueso y oscuro en el original y fino y verde en el port. Ambas diferencias
+apuntan a la modulación de material/luz del motor, no a la geometría.
+
+**Pendientes documentados.** La tabla de color/luz del motor que resuelve los
+siete colores planos (uno de ellos, `0x301FBAE1`, sale cian donde el original es
+naranja), la pose del propio `tuxgex2_` (la actual es la de la escultura y por
+eso el actor mira al público) y el tono final de la llama y del cesto. Pruebas:
+`test_actor_scene` 768 comprobaciones y `test_actor` 103, sin fallos. Sin
+cambios de porcentaje: MAP7 10/15 = 67 %, barra principal 10 % = 1/10.
 
 ### S-18: actores dinámicos de MAP7 en el port DX11 (2026-12-05)
 

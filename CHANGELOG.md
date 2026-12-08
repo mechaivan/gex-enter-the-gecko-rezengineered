@@ -1,3 +1,78 @@
+## 2026-12-07/08 - 0.0.0 - S-19: fidelidad visual de los actores de MAP7 (anfitrion, antorchas y farolas)
+
+**Sintoma y metodo.** La referencia real del menu original de PC (1024x768,
+`GEX3D.EXE` con nGlide y `gdigrab`) mostraba al anfitrion con moteado oscuro,
+zonas negras y el smoking deformado, ademas de antorchas y farolas que no
+coincidian. S-19 audita la cadena de dibujo de actores antes de tocar codigo y
+compara cajas y medias de color de region (el muestreo de Glide es de 16 bits
+con dithering). Ningun color se ajusta a ojo: cada constante sale de una medida
+documentada en `docs/reports/scene/S19_MAP7_ACTOR_FIDELITY.md`.
+
+**Siete correcciones.**
+
+1. **Color plano en tres vertices.** `gex_emit_project` copia TRES colores (uno
+   por vertice) y `geometry.c` los aplica por esquina; `actor_scene.c` pasaba
+   `&p->color`, de modo que los vertices 1 y 2 leian los dos dwords siguientes
+   del registro (campos del poligono y poligono vecino) y salian casi negros.
+   Ese era el moteado de S-18. Ahora se pasa un array de tres colores iguales.
+2. **Centinela de textura.** Los 506 poligonos planos se emitian con **textura
+   0** y el atlas del nivel contiene la textura 0 del `.VFX` (un muro gris), que
+   el shader multiplicaba sobre la piel. Se introduce
+   `GEX_ACTOR_NO_TEXTURE` (`0x3FFF`), que la aplicacion excluye del atlas.
+3. **Orden del modelo.** Sin z-buffer el orden decide la oclusion. Se midieron
+   las tres variantes: bucket descendente y ascendente tapan el hocico y las
+   manos naranjas; el orden del modelo (el del `.DFX`) los deja encima, como el
+   original. `scene_level.c` ya no reordena el sufijo de actores.
+4. **Ancla.** Vuelve a ser el origen de la pose medida `(2850,175,22)`, que
+   proyecta a los pies, `(634,598)` de 1024x768 = `(317,299)` de 512x384. La
+   retroproyeccion de S-18, `(2641,99,0)`, caia en la esquina del encuadre.
+5. **Escala 3/4.** La pose trazada es la de la **escultura `gex_____`** e
+   incluye la escala de su objeto, asi que el esmoquin heredaba el tamano de la
+   escultura: **206x450 px** frente a **148x333** de la referencia. La escala se
+   aplica sobre el ancla (el pie, que no se mueve) y la caja queda en
+   **150x330 px**, dentro de 2 px del original.
+6. **Tinte medido de los texturados.** El dword `+0xC` de los 109 registros UV
+   es constante (`0x34808080`): no hay color por poligono texturado. La camisa
+   `463`/`465` es blanca en el `.VFX` y la referencia la muestra rosa
+   `(198,114,132)`; se aplica el factor medido `(0,78/0,45/0,52)` como
+   `GEX_ACTOR_HOST_TINT` y solo al anfitrion.
+7. **Llama de la antorcha: pivote y billboard.** Los cuatro triangulos de llama
+   de `tork____` (los unicos `mode = 1` de MAP7) llevan en el registro de
+   subparte un vector local `+0x0C` de `(0,-17,187)` / `(0,-12,187)` que el port
+   ignoraba, y en el original son billboards de cara a la camara. Sin el vector
+   la llama quedaba a la altura del poste; sin billboard, de canto (una astilla
+   palida). Ahora el vector se lee y se aplica en los modelos sin pose, y los
+   triangulos `mode = 1` se proyectan sobre el plano de la camara por su
+   centroide: la llama se ve entera sobre la boca (area proyectada 534 y 440
+   px2).
+
+**Antorchas y farolas.** Colocacion y geometria correctas (dos `tork____` en
+`(4098,585,384)` y `(4098,-284,384)`; cuatro `slim____` en `(3640,1270,97)`,
+`(4276,-1094,97)`, `(5766,3325,-290)` y `(6272,2599,-290)`; 38 y 95 poligonos
+por instancia, 380 triangulos las cuatro farolas). Con el pivote y el billboard
+la llama ya esta sobre la boca; el tono sigue mas claro que el original
+(`(183,136,66)` frente a `(170,83,56)`), y el poste de la farola es grueso y
+oscuro en el original y fino y verde en el port. Ambas diferencias apuntan a la
+modulacion de material/luz del motor, no a geometria ni colocacion.
+
+**Pendientes documentados con medidas.** (a) La tabla de color/luz del motor que
+resuelve los siete colores planos: `0x301FBAE1` sale cian `(31,186,225)` donde
+el original es naranja, y ninguna permutacion de bytes ni bit de flags lo
+explica (los siete grupos comparten `flags=0x05FF` y el payload no es puntero).
+(b) La pose del propio `tuxgex2_`: la actual es la de la escultura, y por eso el
+actor mira al publico en vez de al fondo del local. (c) El tono final de la
+llama y del cesto de la antorcha (misma familia que (a)). (d) El depth buffer
+sigue sin introducirse: la oclusion se resuelve por orden.
+
+**Pruebas.** `port/build.ps1 test` en verde; `test_actor_scene` con **768
+comprobaciones y 0 fallos** (caja del anfitrion, 506 planos + 109 texturados,
+color identico en los tres vertices y, por antorcha, llama sobre la boca y area
+proyectada > 400 px2) y `test_actor` con **103** (pivote `+0x0C` de
+`tork____`, cero en `slim____` y `dork____`). El nivel sigue emitiendo 249
+hojas, 2339 triangulos y 80 de cielo.
+
+**Porcentajes sin cambios.** MAP7 10/15 = 67 %; barra principal 10 % = 1/10.
+
 ## 2026-12-05 - 0.0.0 - S-18: actores dinamicos de MAP7 en DX11 (Gex de esmoquin y OVNI)
 
 **Sintoma y metodo.** S-17 habia concluido que el OVNI no existia y que todas
