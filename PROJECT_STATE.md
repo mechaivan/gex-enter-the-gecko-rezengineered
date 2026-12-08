@@ -8,9 +8,43 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-08 (S-19: fidelidad visual de los actores dinámicos de
-MAP7 — color plano en tres vértices, centinela de textura, orden del modelo,
-ancla, escala 3/4 y tinte medido del anfitrión, pivote y billboard de la llama)
+**Last updated:** 2026-12-08 (S-20: auditoría de compatibilidad con pcrecomp —
+solo investigación, sin integración; Gex confirmado Glide-only por herramienta
+externa, matriz de compatibilidad y veredicto de no integrar)
+
+### S-20: auditoría de compatibilidad con pcrecomp (2026-12-08, solo investigación)
+
+Detalle completo en
+[`docs/reports/S20_PCRECOMP_COMPATIBILITY_AUDIT.md`](docs/reports/S20_PCRECOMP_COMPATIBILITY_AUDIT.md).
+
+**Qué se hizo.** Auditoría de investigación, sin tocar renderer, arquitectura,
+ejecutable ni assets: se auditó primero el port (estado S-19, cadena
+`.DFX`/`.VFX` → BSP → emisor → DX11), después `sp00nznet/pcrecomp`
+(HEAD `a23ba8b`, MIT) leyendo código y documentación, y por último se midió la
+API gráfica real del ejecutable con sus propias herramientas.
+
+**Hallazgos medidos.**
+
+1. `GEX3D.EXE` (EU, SHA-256 `d0932549…3886`): **132 imports de 7 DLL**, con
+   **38 funciones de `glide2x.dll`** y **cero** de `DDRAW`/`D3D*`/`OPENGL32`.
+   Gex renderiza **solo con Glide 2.x**; no hay backend Direct3D que activar.
+2. **pcrecomp no implementa Glide** en ninguna parte (0 coincidencias de
+   `glide`/`3dfx`/`Voodoo` en 385 ficheros). Su `gpu3d`/`d3d6`/`win32hle`
+   se enganchan a COM de Direct3D/DirectDraw, que el ejecutable no usa.
+3. `tools/disasm/callgraph.py` con nuestras cotas reproduce **exactamente**
+   nuestro grafo: **5 090 aristas, 0 diferencias**. Validación de
+   reproducibilidad, no cobertura nueva.
+4. `tools/pe/debug_symbols.py`: 0 % de atribuciones (release sin asserts).
+5. `lift32.py`/`disasm32.py` no ejecutables aquí (falta Capstone y no se
+   instaló): calidad del lifting **no medida** y no afirmada.
+6. La única carencia real del port que `gpu3d` modela es la **cadena de
+   mipmaps** (`d3d11_texture.c` usa `MipLevels = 1`); se resolvería como
+   trabajo propio, no integrando pcrecomp.
+
+**Veredicto.** No se integra. La intersección útil es documental
+(`docs/GPU3D.md` como lista de comprobación de estados de z para el pendiente
+de *depth buffer* de S-19). Los pendientes de S-19 siguen abiertos y los
+porcentajes no cambian: MAP7 10/15 = 67 %, barra principal 10 % (1/10).
 
 ### S-19: fidelidad visual de los actores dinámicos de MAP7 (2026-12-07/08)
 

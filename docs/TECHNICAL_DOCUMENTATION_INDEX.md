@@ -30,6 +30,7 @@ La raíz del repositorio está reservada para la presentación del proyecto y la
 - [Informe de implementación R4](reports/r4/R4_IMPLEMENTATION_REPORT.md)
 
 ## Auditorías generales
+- [S20 - Auditoría de compatibilidad con pcrecomp: ¿puede acelerar el port DX11? (solo investigación)](reports/S20_PCRECOMP_COMPATIBILITY_AUDIT.md)
 - [Auditoría documental](audits/AUDITORIA_DOCUMENTAL.md)
 - [Análisis de parches](audits/PATCH_ANALYSIS.md)
 

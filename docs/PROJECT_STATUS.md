@@ -2,7 +2,7 @@
 
 **Última revisión:** 2026-12-08  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-19 (fidelidad visual de los actores de MAP7: color plano en los tres vértices, centinela de textura, orden del modelo, ancla y escala 3/4 del anfitrión, tinte medido de sus texturados, y pivote `+0x0C` y billboard de la llama de las antorchas), publicado en `dev/gex` en dos commits (código y documentación), sin modificar `main`. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10.
+**Último hito incorporado:** S-20 (auditoría de compatibilidad con `pcrecomp`, solo investigación: Gex confirmado Glide-only por herramienta externa, matriz de compatibilidad y veredicto de **no integrar**), publicado en `dev/gex` sin tocar el renderer, el ejecutable ni los assets. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7: color plano en los tres vértices, centinela de textura, orden del modelo, ancla y escala 3/4 del anfitrión, tinte medido de sus texturados, y pivote `+0x0C` y billboard de la llama de las antorchas).
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 

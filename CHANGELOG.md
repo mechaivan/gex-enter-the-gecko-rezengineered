@@ -1,3 +1,34 @@
+## 2026-12-08 - 0.0.0 - S-20: auditoria de compatibilidad con pcrecomp (solo investigacion)
+
+**Objeto.** Decidir si `sp00nznet/pcrecomp` (MIT, HEAD `a23ba8b`, 385 ficheros)
+puede acelerar o mejorar el port DX11 de Gex. Sesion **solo de investigacion**:
+no se integra nada, no se compila nada, no se modifica el renderer, el
+ejecutable ni los assets, y no se anade ninguna dependencia. Informe completo en
+`docs/reports/S20_PCRECOMP_COMPATIBILITY_AUDIT.md`.
+
+**Medido sobre el binario.** `GEX3D.EXE` (EU, SHA-256 `d0932549...3886`): 132
+imports de 7 DLL, con 38 funciones de `glide2x.dll` y **cero** de
+`DDRAW`/`D3D*`/`OPENGL32`. Gex renderiza solo con Glide 2.x: pcrecomp no
+implementa Glide en ninguna parte (0 coincidencias en 385 ficheros), asi que su
+capa `gpu3d`/`d3d6`/`win32hle` (COM de Direct3D/DirectDraw) no tiene punto de
+enganche en este ejecutable.
+
+**Evidencia positiva y pequena.** `tools/disasm/callgraph.py` de pcrecomp,
+alimentado con nuestras cotas `analysis/EU/functions.tsv`, reproduce
+**exactamente** nuestro grafo de llamadas: 5 090 aristas a nivel de funcion,
+5 090 comunes, 0 exclusivas de cada lado. Valida reproducibilidad, no anade
+cobertura. `tools/pe/debug_symbols.py`: 0 % de atribuciones (release sin
+asserts). `lift32.py`/`disasm32.py` no ejecutables aqui (falta Capstone y no se
+instalo): la calidad del lifting no se mide ni se afirma.
+
+**Veredicto.** No se integra. La interseccion util es documental: `docs/GPU3D.md`
+como lista de comprobacion de estados de z para el pendiente de *depth buffer*
+de S-19. La unica carencia real del port que `gpu3d` modela es la cadena de
+mipmaps (`d3d11_texture.c` usa `MipLevels = 1`), que se resolveria como trabajo
+propio. Sin cambios de porcentaje: MAP7 10/15 = 67 %, barra principal 10 %
+(1/10). Los pendientes de S-19 (tabla de color/luz de 256 entradas, pose propia
+de `tuxgex2_`, depth buffer) siguen abiertos.
+
 ## 2026-12-07/08 - 0.0.0 - S-19: fidelidad visual de los actores de MAP7 (anfitrion, antorchas y farolas)
 
 **Sintoma y metodo.** La referencia real del menu original de PC (1024x768,
