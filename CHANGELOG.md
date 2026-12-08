@@ -1,3 +1,35 @@
+## 2026-12-08 - 0.0.0 - S-21: fidelidad de material, color e iluminacion del actor de MAP7 (solo investigacion)
+
+**Objeto.** Seguir la hipotesis de S-19 (una «tabla de color/luz de 256 entradas»
+en la ruta de dibujo de actores `0x471552`) para explicar por que el grupo
+`0x301FBAE1` sale cian en el port y naranja en el original. Sesion **solo de
+investigacion**: no se modifica el renderer, el ejecutable, los assets ni el
+`.DFX`/`.VFX`, y no se anade ninguna dependencia. Informe completo en
+`docs/reports/scene/S21_MAP7_MATERIAL_COLOR_FIDELITY.md`.
+
+**Medido sobre el binario.** La tabla en `0x555158` es un `float` por entrada con
+valor `min(2*i,255)` (0,0; 2,0; ... 255,0): una **rampa de brillo x2**, no una
+paleta de color/luz. Es exactamente la que `geometry.c` ya implementa en
+`color_byte_to_vertex()`. `FUN_00471552` **no resuelve color**: consume un registro
+de triangulo ya expandido (tres posiciones absolutas + tres colores por vertice en
+`+0x14/+0x18/+0x1C`) construido aguas arriba por `instancia+8 -> +0xE0`; ese
+constructor (pose + material/luz) no se localizo. El descriptor de modelo de
+`tuxgex2_` no lleva paleta (`+0x08`, `+0x0C`, `+0x2C` = 0; `+0x20` no son normales;
+`+0x28 = 0x15B86` apunta a geometria, no a 256 colores). El campo `shade` por
+vertice (`vertice+6`) es sombreado real que el port ignora (el grupo `0x301FBAE1`
+tiene 227/53/240... variando dentro del poligono).
+
+**Veredicto.** La hipotesis de la tabla de 256 colores en `0x471552` queda
+**descartada**: el color se resuelve por vertice aguas arriba y no hay un
+discriminador por grupo (los siete comparten `flags = 0x05FF`) ni una permutacion
+global que produzca el naranja a la vez para los dos grupos naranjas. No se
+implementa una correccion a ojo; se propone una **paleta medida** (media de region
+de los siete grupos en la referencia 1024x768, fotograma 428) como aproximacion
+para una sesion futura. Sin cambios de porcentaje: MAP7 10/15 = 67 %, barra
+principal 10 % (1/10). Pendientes de S-19 que siguen abiertos: constructor de
+`instancia+8 -> +0xE0` (material/luz por vertice, antes llamado «tabla de color/luz»),
+pose propia de `tuxgex2_`, depth buffer.
+
 ## 2026-12-08 - 0.0.0 - S-20: auditoria de compatibilidad con pcrecomp (solo investigacion)
 
 **Objeto.** Decidir si `sp00nznet/pcrecomp` (MIT, HEAD `a23ba8b`, 385 ficheros)

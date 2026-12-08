@@ -23,6 +23,7 @@ La raíz del repositorio está reservada para la presentación del proyecto y la
 - [S17 - Comportamiento dinámico de MAP7: llamas, Gex y el supuesto UFO](reports/scene/S17_MAP7_DYNAMIC_ACTORS.md)
 - [S18 - Actores dinámicos de MAP7 en DX11: el Gex de esmoquin y el OVNI](reports/scene/S18_MAP7_ACTORS.md)
 - [S19 - Fidelidad visual de los actores dinámicos de MAP7: anfitrión, antorchas y farolas](reports/scene/S19_MAP7_ACTOR_FIDELITY.md)
+- [S21 - Fidelidad de material, color e iluminación del actor de MAP7: la tabla de 256 entradas descartada como paleta](reports/scene/S21_MAP7_MATERIAL_COLOR_FIDELITY.md)
 
 ### R4 — Renderer y estabilidad D3D11
 - [Auditoría final R4](reports/r4/R4_AUDITORIA_FINAL.md)

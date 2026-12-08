@@ -8,9 +8,44 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-08 (S-20: auditoría de compatibilidad con pcrecomp —
-solo investigación, sin integración; Gex confirmado Glide-only por herramienta
-externa, matriz de compatibilidad y veredicto de no integrar)
+**Last updated:** 2026-12-08 (S-21: auditoría de la ruta de color de los actores
+`0x471552`; se descarta la «tabla de color/luz de 256 entradas» de S-19 como
+paleta y se documenta que la tabla `0x555158` es solo un LUT de brillo float
+`min(2i,255)`; sin cambios de renderer)
+
+### S-21: fidelidad de material, color e iluminación del actor de MAP7 (2026-12-08, solo investigación)
+
+Detalle completo en
+[`docs/reports/scene/S21_MAP7_MATERIAL_COLOR_FIDELITY.md`](docs/reports/scene/S21_MAP7_MATERIAL_COLOR_FIDELITY.md).
+
+**Qué se hizo.** Auditoría estática de la ruta de dibujo de actores, sin tocar
+renderer, `.DFX`/`.VFX` ni assets: volcado literal de la tabla `0x555158`,
+desensamblado de `FUN_00471552` y su llamador `FUN_00471E5F`, y volcado del
+descriptor de modelo de `tuxgex2_` y del `shade` por vértice.
+
+**Hallazgos medidos.**
+
+1. La tabla de `0x555158` **no es una paleta de color/luz**: es un `float` por
+   entrada con valor `min(2*i,255)` (0→0,0; 1→2,0; 128→255,0). Es una rampa de
+   brillo x2, exactamente la que `geometry.c` ya reproduce. No aporta tono.
+2. `FUN_00471552` **no resuelve color**: consume un registro de **triángulo ya
+   expandido** (tres posiciones absolutas + tres colores por vértice en
+   `+0x14/+0x18/+0x1C`) que construye aguas arriba `instancia+8 → +0xE0`; ese
+   constructor (pose + material/luz) es el verdadero objetivo pendiente y **no se
+   localizó** en S-21.
+3. El descriptor de modelo de `tuxgex2_` **no lleva paleta**: `+0x08`, `+0x0C` y
+   `+0x2C` son cero; `+0x20` no son normales por vértice; `+0x28 = 0x15B86` apunta
+   a más geometría, no a una tabla de 256 colores.
+4. El campo `shade` por vértice (`vértice+6`) es sombreado real (varía dentro de un
+   mismo polígono; el grupo `0x301FBAE1` tiene 227/53/240) y el port lo ignora.
+
+**Veredicto.** La hipótesis de S-19 de una tabla de color de 256 entradas en
+`0x471552` queda **descartada**. El defecto de tono del grupo `0x301FBAE1`
+(cian `(31,186,225)` en el port frente a naranja en el original) no se resuelve
+con ninguna permutación global ni con la tabla de brillo: procede de la resolución
+por vértice de material/luz. No se implementa una corrección a ojo; se propone una
+paleta **medida** como aproximación para una sesión futura. Sin cambios de
+porcentaje: MAP7 10/15 = 67 %, barra principal 10 % (1/10).
 
 ### S-20: auditoría de compatibilidad con pcrecomp (2026-12-08, solo investigación)
 
