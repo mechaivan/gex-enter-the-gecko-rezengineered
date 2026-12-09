@@ -1,3 +1,15 @@
+## 2026-12-09 - 0.0.0 - Sincronización documental posterior a S-22
+
+**Objeto.** Corregir la presentación pública y las referencias históricas tras la reconstrucción de iluminación de S-22, sin alterar código ni porcentajes.
+
+- Actualizados `README.md` y `README_ES.md` para resumir S-20, S-21 y S-22 y dejar claro que la iluminación Q12 todavía no está implementada porque falta localizar el constructor y resolver el color base.
+- Actualizado `docs/PROJECT_STATUS.svg` al hito S-22 y a la fecha 2026-12-09. Se mantienen MAP7 10/15 = 67 % y progreso principal 1/10 = 10 %.
+- Corregido `ROADMAP.md`: se retira la interpretación errónea de `shade` como brillo, la paleta aproximada deja de ser el siguiente paso y el foco técnico pasa al constructor de polígonos expandidos. Pose propia y *depth buffer* permanecen como pendientes separados.
+- Añadida rectificación explícita a `docs/reports/scene/S21_MAP7_MATERIAL_COLOR_FIDELITY.md` y `PROJECT_STATE.md`, preservando el registro histórico de S-21 y señalando qué conclusiones fueron supersedidas por S-22.
+- `docs/PROJECT_STATUS.md` y `docs/TECHNICAL_DOCUMENTATION_INDEX.md` ya reflejaban S-22 y no requerían cambios.
+
+Solo documentación; sin cambios de código, assets, ejecutable ni porcentajes. Publicado directamente en `dev/gex`.
+
 ## 2026-12-09 - 0.0.0 - S-22: color por vertice y `shade` del actor de MAP7 (solo investigacion)
 
 **Objeto.** Cerrar el bloqueo de color que dejo S-21: localizar el constructor de
