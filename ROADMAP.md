@@ -51,7 +51,7 @@ MAP7 es el escenario que aparece durante la presentación del menú original. Ya
 - Comportamiento dinámico del menú auditado: llamas como flipbook de 5 texturas, cielo estático y pose idle del anfitrión (S-17).
 - **Actores del menú dibujados en DX11 (S-18):** anfitrión `tuxgex2_` con su pose medida, cuatro farolas `slim____`, dos antorchas `tork____` con flipbook, y OVNI `dork____` con su órbita medida, su hueco de 14,57 s y su reaparición. `test_actor_scene` con 741 comprobaciones y capturas reales.
 - **Fidelidad visual de los actores (S-19):** color plano en los tres vértices del triángulo, centinela de textura para los planos, orden del modelo en lugar de reordenar por bucket, ancla restaurada al origen de la pose, escala 3/4 (la pose trazada era la de la escultura), tinte medido de los texturados del anfitrión y llama de las antorchas con su pivote `+0x0C` y billboard de cara a la cámara. La caja del anfitrión queda en 150x330 px frente a 148x333 de la referencia; `test_actor_scene` con 768 comprobaciones y `test_actor` con 103. Sigue sin *depth buffer*: la oclusión se resuelve por orden.
-- **Material, color e iluminación del actor (S-21, solo investigación):** se audita la ruta de dibujo `0x471552` y se descarta la «tabla de color/luz de 256 entradas» de S-19 como paleta. La tabla `0x555158` es un LUT de brillo float `min(2i,255)` (ya reproducido en `geometry.c`) y el color se resuelve por vértice aguas arriba, en un constructor `instancia+8 → +0xE0` que aún no se ha localizado; el campo `shade` por vértice (que el port ignora) es el sombreado real. No se cambia el renderer: se propone una paleta medida como aproximación para la sesión que localice ese constructor.
+- **Material, color e iluminación del actor (S-21, solo investigación):** se descarta que la tabla `0x555158` sea una paleta: es un LUT de brillo `min(2i,255)`. La interpretación inicial del campo `shade` quedó corregida por S-22; véase la rectificación del informe S-21. No se aplica una paleta aproximada: el color base sigue pendiente de reconstruir.
 - **Fórmula de color por vértice y papel del `shade` (S-22, solo investigación):** se desensamblan `FUN_004258BD` y los evaluadores `FUN_0046AA14`/`FUN_0046ACD0` y se demuestra que el color es punto fijo Q12 por canal: `d_k=max(0,(L_k·n)>>12)`, `i_c=min(0x1000, amb_c+(Σ M[c][k]·d_k)>>12)`, `c_c=(base_c·i_c)>>12` y `c_c+=((atm_c−c_c)·fade)>>12`. La luz solo oscurece; la atmósfera es el único término que puede aclarar o teñir. El `shade` por vértice es un **índice de normal** sobre la esfera estática `0x558800` (244 vectores unitarios Q12), no un brillo. El constructor de los polígonos expandidos `instancia+8 → +0xE0` sigue sin localizar, así que no se implementa: el renderer queda intacto.
 
 **Trabajo pendiente:**
@@ -107,11 +107,13 @@ La lista íntegra y sus dependencias están en [MODERNIZATION_GOALS.md](MODERNIZ
 
 El siguiente foco continúa siendo cerrar MAP7 y el menú antes de ampliar el alcance:
 
-1. Resolver la colocación de los actores del menú (antorchas y anfitrión), que el motor construye al cargar y que no está en el `.DFX`; es el bloqueo para dibujarlos en DX11 (`docs/reports/scene/S17_MAP7_DYNAMIC_ACTORS.md`).
+1. **Localizar el constructor de polígonos expandidos de los actores** (`obj[+8][+0xE0]`): seguir sus escritores, reconstruir `payload → color base`, demostrar el orden de canales y medir los parámetros de luz/atmósfera del fotograma 428. La fórmula Q12 ya está reconstruida en S-22, pero no se conecta al renderer hasta cerrar esta cadena.
 2. Reproducir la guirnalda de luces solo si aparece una referencia que la sostenga.
 3. Medir el encuadre exacto de la presentación del menú.
 4. Resolver los detalles gráficos pendientes con evidencia, sin introducir cambios especulativos.
 5. Completar la interacción del menú (incluido el parpadeo de START ya medido) y preparar la transición al primer nivel jugable.
+
+La pose propia del anfitrión y el *depth buffer*/oclusión siguen siendo pendientes independientes; no deben confundirse con la colocación inicial de los actores, que ya se integró en S-18.
 
 ## Criterios de avance
 
