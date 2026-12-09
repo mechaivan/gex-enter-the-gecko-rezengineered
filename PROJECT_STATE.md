@@ -89,6 +89,8 @@ por vértice de material/luz. No se implementa una corrección a ojo; se propone
 paleta **medida** como aproximación para una sesión futura. Sin cambios de
 porcentaje: MAP7 10/15 = 67 %, barra principal 10 % (1/10).
 
+**Rectificación posterior (S-22, 2026-12-09).** El punto 4 y el veredicto anterior conservan el registro histórico de lo que se creyó en S-21, pero su interpretación de `shade` como sombreado/intensidad queda **corregida**: el byte `vértice+6` es un índice de normal de la tabla `0x558800` (244 normales unitarias Q12). No existe `color × shade / 255`; la iluminación real es la fórmula Q12 reconstruida en el bloque S-22 anterior. La propuesta de paleta medida de siete grupos también queda retirada como siguiente paso previsto. Véase [`docs/reports/scene/S21_MAP7_MATERIAL_COLOR_FIDELITY.md`](docs/reports/scene/S21_MAP7_MATERIAL_COLOR_FIDELITY.md) §13 y el [informe S-22](docs/reports/scene/S22_VERTEX_COLOR_LIGHTING.md).
+
 ### S-20: auditoría de compatibilidad con pcrecomp (2026-12-08, solo investigación)
 
 Detalle completo en
