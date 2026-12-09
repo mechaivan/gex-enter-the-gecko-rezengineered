@@ -1,3 +1,45 @@
+## 2026-12-09 - 0.0.0 - S-22: color por vertice y `shade` del actor de MAP7 (solo investigacion)
+
+**Objeto.** Cerrar el bloqueo de color que dejo S-21: localizar el constructor de
+los triangulos expandidos (`instancia+8 -> +0xE0`) y reconstruir como calcula el
+color final y el `shade` por vertice. Sesion **solo de investigacion**: no se
+modifica el renderer, el ejecutable, los assets ni el `.DFX`/`.VFX`. Informe
+completo en `docs/reports/scene/S22_VERTEX_COLOR_LIGHTING.md`.
+
+**Medido sobre el binario.** `FUN_004258BD` (emisor instalado por `FUN_0043DC3A`)
+carga una normal por vertice y llama a `FUN_0046ACD0`. La formula, en punto fijo
+Q12 y por canal, es: `d_k = max(0,(L_k·n)>>12)`;
+`i_c = min(0x1000, amb_c + (sum M[c][k]·d_k)>>12)`; `c_c = (base_c·i_c)>>12`;
+`c_c += ((atm_c-c_c)·fade)>>12`. La luz solo oscurece; la atmosfera es el unico
+termino que puede aclarar o tenir. No existe `color * shade / 255`.
+
+**El `shade` es un indice de normal.** La tabla `0x558800` esta inicializada en
+`.data`: 244 normales unitarias Q12 de 8 B por entrada (indices 0..243).
+`tuxgex2_` usa 166 indices distintos (maximo 241); el byte `+6` del vertice de
+12 B indexa esa tabla. El port lo ignora, y ahi esta la causa de que no reproduzca el sombreado.
+
+**Registros.** Poligono de 12 B: `int16 v0,v1,v2; u8 normal; u8 flags; u32
+payload` (banderas `0x05`/`0x07`). El bit `0x02` marca texturizado: el payload es
+un offset a un registro UV de 16 B cuyo `+0xC` es el color, constante
+`0x34808080`. Sin ese bit el payload es un dword de color que el port lee como
+`0x00RRGGBB`; el orden de canales no queda demostrado y S-21 §8 descarta toda
+permutacion global.
+
+**Lo que no se cerro.** La ruta del actor (`FUN_00470F96 -> 0x469E70`) transporta
+tres colores ya calculados; el constructor `obj[+8][+0xE0]` que los produce no se
+localizo (20 escritores de `+0xE0` revisados sin atribucion). Sin el no se puede
+resolver el payload a color base ni medir luz/atmosfera del fotograma 428. Por el
+criterio de la sesion **no se toca el renderer**: implementarlo con valores no
+medidos seria introducir constantes arbitrarias.
+
+**Pruebas.** `port/build.ps1 test` -> `exit=0`, todo en 0 fallos (linea base
+S-21). Captura DX11 con la camara/fotograma de S-19 y comparacion con
+`s19_port_final.ppm`: medias `(31,90,32,57,37,58)` frente a
+`(31,87,32,56,37,56)`, 967 pixeles distintos de 518 400 (0,187 %), todos en el
+cielo; cero diferencias en el actor.
+
+Sin cambios de porcentaje: MAP7 10/15 = 67 %, barra principal 10 % (1/10).
+
 ## 2026-12-08 - 0.0.0 - S-21: fidelidad de material, color e iluminacion del actor de MAP7 (solo investigacion)
 
 **Objeto.** Seguir la hipotesis de S-19 (una «tabla de color/luz de 256 entradas»

@@ -1,8 +1,8 @@
 # Panel de progreso — metodología y datos
 
-**Última revisión:** 2026-12-08  
+**Última revisión:** 2026-12-09  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-21 (fidelidad de material, color e iluminación del actor de MAP7, solo investigación: se descarta la «tabla de color/luz de 256 entradas» de S-19 como paleta; la tabla `0x555158` es un LUT de brillo float `min(2i,255)` y el color se resuelve por vértice aguas arriba), publicado en `dev/gex` sin tocar el renderer, el ejecutable ni los assets. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7: color plano en los tres vértices, centinela de textura, orden del modelo, ancla y escala 3/4 del anfitrión, tinte medido de sus texturados, y pivote `+0x0C` y billboard de la llama de las antorchas).
+**Último hito incorporado:** S-22 (color por vértice y papel del `shade` del actor de MAP7, solo investigación: se demuestra la fórmula Q12 de `FUN_0046AA14`/`FUN_0046ACD0` —tres luces direccionales, matriz de color, ambiente y atmósfera— y se identifica el `shade` como índice de la esfera estática de 244 normales `0x558800`; el constructor de polígonos expandidos `obj[+8] → +0xE0` sigue sin localizar), publicado en `dev/gex` sin tocar el renderer, el ejecutable ni los assets. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7: color plano en los tres vértices, centinela de textura, orden del modelo, ancla y escala 3/4 del anfitrión, tinte medido de sus texturados, y pivote `+0x0C` y billboard de la llama de las antorchas).
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -126,6 +126,15 @@ ancla del anfitrión es una reconstrucción declarada. El recuento **no cambia**
 (10/15): los actores entran en el entregable 8, que ya estaba contado, y el
 encuadre exacto del menú (entregable 13) sigue abierto. Quedan pendientes el
 ciclo completo del idle, el *depth buffer* y la navegación funcional.
+
+S-21 y S-22 tampoco mueven el recuento: son investigación sobre la ruta de color
+del actor. S-21 descarta la «tabla de color/luz de 256 entradas» como paleta (es
+un LUT de brillo `min(2i,255)`, ya reproducido en `geometry.c`) y S-22 demuestra
+la fórmula real de color por vértice —tres luces Q12, matriz de color, ambiente y
+atmósfera, todo punto fijo— e identifica el `shade` como índice de la esfera de
+normales `0x558800`, no como brillo. Falta localizar el constructor de los
+polígonos expandidos `obj[+8] → +0xE0` que aplica esa fórmula en la ruta del
+actor, así que el renderer sigue sin cambios.
 
 ### Audio — 3/4
 

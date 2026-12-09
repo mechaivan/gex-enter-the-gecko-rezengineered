@@ -8,10 +8,52 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-08 (S-21: auditoría de la ruta de color de los actores
-`0x471552`; se descarta la «tabla de color/luz de 256 entradas» de S-19 como
-paleta y se documenta que la tabla `0x555158` es solo un LUT de brillo float
-`min(2i,255)`; sin cambios de renderer)
+**Last updated:** 2026-12-09 (S-22: se demuestra la fórmula de color por vértice
+de `FUN_0046AA14`/`FUN_0046ACD0` —luz direccional Q12, ambiente y atmósfera— y se
+identifica el `shade` como índice de la tabla estática de normales `0x558800`; el
+constructor `obj[+8][+0xE0]` sigue sin localizar y no se toca el renderer)
+
+### S-22: color por vértice y `shade` del actor de MAP7 (2026-12-09, solo investigación)
+
+Detalle completo en
+[`docs/reports/scene/S22_VERTEX_COLOR_LIGHTING.md`](docs/reports/scene/S22_VERTEX_COLOR_LIGHTING.md).
+
+**Qué se hizo.** Auditoría estática de la ruta de color, sin tocar renderer,
+`.DFX`/`.VFX` ni assets: desensamblado completo de `FUN_004258BD` y de los
+evaluadores de luz `FUN_0046AA14` (un vértice) y `FUN_0046ACD0` (tres vértices),
+localización de los escritores de todos los parámetros de luz, volcado de la
+tabla de normales `0x558800` desde `.data` del ejecutable y volcado de los
+registros de vértice, polígono y UV de `tuxgex2_` con sondas C.
+
+**Hallazgos medidos.**
+
+1. La fórmula de color está **demostrada** y es punto fijo Q12, por canal:
+   `d_k = max(0,(L_k·n)>>12)`; `i_c = min(0x1000, amb_c + (Σ M[c][k]·d_k)>>12)`;
+   `c_c = (base_c·i_c)>>12`; y después
+   `c_c += ((atm_c − c_c)·fade)>>12`. La luz **solo oscurece**; el término de
+   atmósfera es el único que puede aclarar o teñir. No existe
+   `color × shade / 255`.
+2. El `shade` (`vértice+6`) es un **índice de normal**, no un brillo. La tabla
+   `0x558800` es una esfera estática de **244 normales unitarias Q12** de 8 B por
+   entrada (índices 0..243), inicializada en `.data`; `tuxgex2_` usa 166 índices
+   distintos con máximo 241. El emisor `FUN_004258BD` carga esas normales por vértice y llama a
+   `FUN_0046ACD0`.
+3. La ruta del actor (`FUN_00470F96 → 0x469E70`) **no calcula color**: transporta
+   tres colores ya presentes en el polígono expandido de 24 B. Por tanto el color
+   se resuelve en el constructor `obj[+8][+0xE0]`, que **sigue sin localizarse**
+   (20 escritores de `+0xE0` revisados sin atribución).
+4. Registro de polígono de 12 B confirmado: `int16 v0,v1,v2; u8 normal plana;
+   u8 flags; u32 payload`. Banderas `0x05` (506 polígonos) y `0x07` (109). El
+   bit `0x02` marca texturizado: el payload es un **offset a un registro de UV de
+   16 B** cuyo `+0xC` es el color, constante `0x34808080` (gris). Sin ese bit el
+   payload es un dword de color que el port lee como `0x00RRGGBB`; el orden de
+   canales no queda demostrado y S-21 §8 descarta toda permutación global.
+
+**Veredicto.** El mecanismo queda reconstruido y el `shade` identificado; la
+causa del tono del grupo `0x301FBAE1` no se cierra porque la luz es multiplicativa
+y el constructor no está localizado. No se modifica el renderer: implementar con
+luz/atmósfera no medidas sería introducir constantes arbitrarias. Sin cambios de
+porcentaje: MAP7 10/15 = 67 %, barra principal 10 % (1/10).
 
 ### S-21: fidelidad de material, color e iluminación del actor de MAP7 (2026-12-08, solo investigación)
 
