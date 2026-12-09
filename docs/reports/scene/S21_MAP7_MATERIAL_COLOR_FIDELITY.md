@@ -296,3 +296,14 @@ clang -std=c11 -O1 -I port/include s21_probe.c \
 
 Los ficheros de sondeo son temporales (`%TEMP%\s21\`) y no se suben: no contienen
 assets propietarios, solo resultados numéricos derivados de `MAP7.DFX`.
+
+## 13. Rectificación posterior basada en S-22 (2026-12-09)
+
+Esta sección conserva intacta la investigación histórica de S-21 y corrige explícitamente las interpretaciones que S-22 ha demostrado incorrectas. El informe posterior es [`S22_VERTEX_COLOR_LIGHTING.md`](S22_VERTEX_COLOR_LIGHTING.md).
+
+1. **El campo `shade` no es una intensidad ni un valor de brillo.** El byte `+6` de cada vértice de 12 B es un índice (0..243) de la tabla estática `0x558800`, que contiene 244 normales unitarias Q12. `tuxgex2_` utiliza 166 índices distintos, con máximo 241. Por tanto, las descripciones de §6 y §7 que lo llaman «valor de iluminación» o «sombreado real» deben leerse como una interpretación histórica superada.
+2. **No existe la operación `color × shade / 255`.** S-22 desensambla `FUN_0046AA14` y `FUN_0046ACD0` y demuestra una iluminación por vértice Q12: producto de tres luces con la normal, matriz de color y ambiente, multiplicación por el color base y mezcla posterior hacia la atmósfera mediante el factor de niebla.
+3. **La fórmula de iluminación no resuelve por sí sola el color cian/naranja.** El constructor de `obj[+8][+0xE0]` (tabla de polígonos expandidos que transporta los tres colores finales) sigue sin localizarse. También siguen pendientes la resolución `payload → color base`, el orden de canales y la medición de luz/atmósfera del fotograma 428.
+4. La alternativa de una paleta de siete colores descrita en §9 **queda retirada como siguiente solución prevista**. No debe implementarse por defecto ni sustituir la reconstrucción del mecanismo original. Solo podría reconsiderarse como aproximación explícita tras una decisión técnica posterior y con mediciones independientes, nunca como resultado de S-21/S-22.
+
+En consecuencia, el hallazgo de S-21 sobre la tabla `0x555158` como LUT `min(2i,255)` se mantiene; la interpretación de `shade` y la propuesta de `color·shade/255` quedan supersedidas por S-22. No hubo cambios de renderer en ninguna de las dos sesiones.
