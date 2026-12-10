@@ -1,3 +1,38 @@
+## 2026-12-10 - 0.0.0 - S-23: constructor de la lista expandida de poligonos del actor (solo investigacion)
+
+**Objeto.** Cerrar el bloqueo de S-22: localizar el constructor de la tabla de
+poligonos expandidos del actor (`obj[+8] -> +0xE0`) y resolver `payload -> color
+base`. Sesion **solo de investigacion**: no se modifica el renderer, el
+ejecutable, los assets ni el `.DFX`/`.VFX`. Informe completo en
+`docs/reports/scene/S23_ACTOR_EXPANDED_POLYGON_CONSTRUCTOR.md`.
+
+**Medido sobre el binario.** La lista expandida es una lista de comandos que el
+objeto emite por puntero (`+0x4C98 = 0x4258BD`, `+0x4C9C = 0x425010`,
+instalados por `FUN_0043DC3A`) en el descriptor de comandos `obj+0x24`
+(`{cuenta, cursor, fin}`, comandos desde `+0x0C`) y encadenada por codigo de
+profundidad en la tabla `0x64FF00 + obj->0x14 * 0x6000` (`0xC00` entradas de 8 B,
+inicializada por `0x465530`). `FUN_00471E5F` carga la matriz de luz del nodo
+(`+0x88..+0x98`) y el pivote de `[modelo+4]`, y `FUN_00471552` recorre subpartes
+y poligonos de 12 B llamando al emisor. Queda por atribuir el escritor de
+`[obj+8]+0xE0`.
+
+**Color base.** Poligono plano: el dword `payload` se copia tal cual a
+`0x6474C4`. Poligono texturizado: el color base es `[registro UV+0xC] =
+0x34808080`. El emisor no reordena los bytes: el dword llega a `cmd+8` y Glide lo
+interpreta como `0xAARRGGBB`, luego el byte alto es alpha (`0x30`/`0x34`) y la
+lectura `0x00RRGGBB` del port es correcta. No hay permutacion pendiente.
+
+**Lo que no se cerro.** El grupo `0x301FBAE1` es `(31,186,225)` con el orden ya
+demostrado y la formula es multiplicativa, asi que no puede llegar a
+`(224,111,47)`; el defecto esta en que color base usa el original para esos 255
+poligonos (mezcla alfa del `0x30` o remapa de material), lo que exige traza
+dinamica. Por el criterio de la sesion no se toca el renderer.
+
+**Pruebas.** `port/build.ps1 test` -> `exit=0`, suites finales `572 checks, 0
+failures` y `15 checks, 0 failures`; al no haber cambios de codigo son linea
+base, no validacion de una correccion. Sin cambios de porcentaje: MAP7 10/15 =
+67 %, barra principal 10 % (1/10).
+
 ## 2026-12-09 - 0.0.0 - Sincronización documental posterior a S-22
 
 **Objeto.** Corregir la presentación pública y las referencias históricas tras la reconstrucción de iluminación de S-22, sin alterar código ni porcentajes.
@@ -9,7 +44,6 @@
 - `docs/PROJECT_STATUS.md` y `docs/TECHNICAL_DOCUMENTATION_INDEX.md` ya reflejaban S-22 y no requerían cambios.
 
 Solo documentación; sin cambios de código, assets, ejecutable ni porcentajes. Publicado directamente en `dev/gex`.
-
 ## 2026-12-09 - 0.0.0 - S-22: color por vertice y `shade` del actor de MAP7 (solo investigacion)
 
 **Objeto.** Cerrar el bloqueo de color que dejo S-21: localizar el constructor de

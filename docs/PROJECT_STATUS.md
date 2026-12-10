@@ -1,8 +1,8 @@
 # Panel de progreso — metodología y datos
 
-**Última revisión:** 2026-12-09  
+**Última revisión:** 2026-12-10  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-22 (color por vértice y papel del `shade` del actor de MAP7, solo investigación: se demuestra la fórmula Q12 de `FUN_0046AA14`/`FUN_0046ACD0` —tres luces direccionales, matriz de color, ambiente y atmósfera— y se identifica el `shade` como índice de la esfera estática de 244 normales `0x558800`; el constructor de polígonos expandidos `obj[+8] → +0xE0` sigue sin localizar), publicado en `dev/gex` sin tocar el renderer, el ejecutable ni los assets. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7: color plano en los tres vértices, centinela de textura, orden del modelo, ancla y escala 3/4 del anfitrión, tinte medido de sus texturados, y pivote `+0x0C` y billboard de la llama de las antorchas).
+**Último hito incorporado:** S-23 (constructor de la lista expandida de polígonos del actor, solo investigación: se localiza el despacho por objeto `+0x4C98`/`+0x4C9C` y los emisores `0x4258BD`/`0x425010`, la tabla de orden por profundidad de `0x6000` B (`0xC00` buckets) por objeto; se demuestra que el `payload` plano llega sin reordenar como `0xAARRGGBB` y que el texturado usa el gris `0x34808080` del registro UV; el grupo `0x301FBAE1` sigue abierto), publicado en `dev/gex` sin tocar el renderer, el ejecutable ni los assets. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7: color plano en los tres vértices, centinela de textura, orden del modelo, ancla y escala 3/4 del anfitrión, tinte medido de sus texturados, y pivote `+0x0C` y billboard de la llama de las antorchas).
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -127,14 +127,12 @@ ancla del anfitrión es una reconstrucción declarada. El recuento **no cambia**
 encuadre exacto del menú (entregable 13) sigue abierto. Quedan pendientes el
 ciclo completo del idle, el *depth buffer* y la navegación funcional.
 
-S-21 y S-22 tampoco mueven el recuento: son investigación sobre la ruta de color
+S-21, S-22 y S-23 tampoco mueven el recuento: son investigación sobre la ruta de color
 del actor. S-21 descarta la «tabla de color/luz de 256 entradas» como paleta (es
 un LUT de brillo `min(2i,255)`, ya reproducido en `geometry.c`) y S-22 demuestra
 la fórmula real de color por vértice —tres luces Q12, matriz de color, ambiente y
 atmósfera, todo punto fijo— e identifica el `shade` como índice de la esfera de
-normales `0x558800`, no como brillo. Falta localizar el constructor de los
-polígonos expandidos `obj[+8] → +0xE0` que aplica esa fórmula en la ruta del
-actor, así que el renderer sigue sin cambios.
+normales `0x558800`, no como brillo. S-23 localiza ese constructor (lista de comandos emitida por `+0x4C98`/`+0x4C9C` en una tabla de orden por profundidad por objeto) y demuestra el orden `AARRGGBB` del `payload`, pero el color base efectivo del grupo `0x301FBAE1` exige traza dinámica, así que el renderer sigue sin cambios.
 
 ### Audio — 3/4
 

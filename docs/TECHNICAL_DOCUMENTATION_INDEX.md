@@ -25,6 +25,7 @@ La raíz del repositorio está reservada para la presentación del proyecto y la
 - [S19 - Fidelidad visual de los actores dinámicos de MAP7: anfitrión, antorchas y farolas](reports/scene/S19_MAP7_ACTOR_FIDELITY.md)
 - [S21 - Fidelidad de material, color e iluminación del actor de MAP7: la tabla de 256 entradas descartada como paleta](reports/scene/S21_MAP7_MATERIAL_COLOR_FIDELITY.md)
 - [S22 - Color por vértice y papel del `shade` del actor de MAP7: fórmula Q12, normales `0x558800` y constructor pendiente](reports/scene/S22_VERTEX_COLOR_LIGHTING.md)
+- [S23 - Constructor de la lista expandida de polígonos del actor: métodos `+0x4C98`/`+0x4C9C`, descriptor de comandos, `payload → color base` y orden `AARRGGBB`](reports/scene/S23_ACTOR_EXPANDED_POLYGON_CONSTRUCTOR.md)
 
 ### R4 — Renderer y estabilidad D3D11
 - [Auditoría final R4](reports/r4/R4_AUDITORIA_FINAL.md)
