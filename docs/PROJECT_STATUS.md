@@ -1,8 +1,8 @@
 # Panel de progreso — metodología y datos
 
-**Última revisión:** 2026-12-10  
+**Última revisión:** 2026-12-11  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-23 (constructor de la lista expandida de polígonos del actor, solo investigación: se localiza el despacho por objeto `+0x4C98`/`+0x4C9C` y los emisores `0x4258BD`/`0x425010`, la tabla de orden por profundidad de `0x6000` B (`0xC00` buckets) por objeto; se demuestra que el `payload` plano llega sin reordenar como `0xAARRGGBB` y que el texturado usa el gris `0x34808080` del registro UV; el grupo `0x301FBAE1` sigue abierto), publicado en `dev/gex` sin tocar el renderer, el ejecutable ni los assets. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7: color plano en los tres vértices, centinela de textura, orden del modelo, ancla y escala 3/4 del anfitrión, tinte medido de sus texturados, y pivote `+0x0C` y billboard de la llama de las antorchas).
+**Último hito incorporado:** S-24 (matriz del nodo y medición de la ruta de color, solo investigación: `[obj+8]+0xE0` es un puntero a la matriz estática `0x65CD60` instalada por `FUN_004046CC` y rellenada por `FUN_0046DD40`; `obj+0x24` es el descriptor de comandos del slot, escrito en `0x424B7F`; no hay medición dinámica disponible en esta máquina y el byte `0x30` no activa mezcla alfa; el emisor por defecto es `FUN_00425010` y el grupo `0x301FBAE1` queda acotado al color base efectivo en ejecución), publicado en `dev/gex` sin tocar el renderer, el ejecutable ni los assets. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7).
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -127,12 +127,19 @@ ancla del anfitrión es una reconstrucción declarada. El recuento **no cambia**
 encuadre exacto del menú (entregable 13) sigue abierto. Quedan pendientes el
 ciclo completo del idle, el *depth buffer* y la navegación funcional.
 
-S-21, S-22 y S-23 tampoco mueven el recuento: son investigación sobre la ruta de color
-del actor. S-21 descarta la «tabla de color/luz de 256 entradas» como paleta (es
-un LUT de brillo `min(2i,255)`, ya reproducido en `geometry.c`) y S-22 demuestra
-la fórmula real de color por vértice —tres luces Q12, matriz de color, ambiente y
-atmósfera, todo punto fijo— e identifica el `shade` como índice de la esfera de
-normales `0x558800`, no como brillo. S-23 localiza ese constructor (lista de comandos emitida por `+0x4C98`/`+0x4C9C` en una tabla de orden por profundidad por objeto) y demuestra el orden `AARRGGBB` del `payload`, pero el color base efectivo del grupo `0x301FBAE1` exige traza dinámica, así que el renderer sigue sin cambios.
+S-21, S-22, S-23 y S-24 tampoco mueven el recuento: son investigación sobre la
+ruta de color del actor. S-21 descarta la «tabla de color/luz de 256 entradas»
+como paleta (es un LUT de brillo `min(2i,255)`, ya reproducido en `geometry.c`) y
+S-22 demuestra la fórmula real de color por vértice —tres luces Q12, matriz de
+color, ambiente y atmósfera, todo punto fijo— e identifica el `shade` como índice
+de la esfera de normales `0x558800`, no como brillo. S-23 localiza ese
+constructor (lista de comandos emitida por `+0x4C98`/`+0x4C9C` en una tabla de
+orden por profundidad por objeto) y demuestra el orden `AARRGGBB` del `payload`.
+S-24 demuestra que la matriz del nodo es el puntero estático `0x65CD60`
+(`FUN_004046CC`/`FUN_0046DD40`), cierra la vía de medición dinámica disponible y
+descarta la mezcla alfa del `0x30`; con la atmósfera del nivel el rojo del grupo
+`0x301FBAE1` no puede pasar de 90, así que el color base efectivo en ejecución
+sigue pendiente y el renderer no cambia.
 
 ### Audio — 3/4
 

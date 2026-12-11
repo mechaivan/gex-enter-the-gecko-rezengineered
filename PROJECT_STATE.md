@@ -8,7 +8,49 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-10 (S-23: se localiza el constructor de la lista expandida del actor —métodos de objeto `+0x4C98`/`+0x4C9C`, tabla de profundidad `0x64FF00 + slot·0x6000`, emisores `0x4258BD`/`0x425010`— se demuestra el orden de canales `AARRGGBB` del `payload` y el color base de cada ruta; el grupo `0x301FBAE1` sigue abierto y no se toca el renderer)
+**Last updated:** 2026-12-11 (S-24: se demuestra que `[obj+8]+0xE0` es un puntero a la matriz estática `0x65CD60` instalada por `FUN_004046CC` y que `obj+0x24` es el descriptor de comandos del slot; se cierra la vía de medición dinámica (REA sin motor, rizin solo Linux) y se descarta la mezcla alfa `0x30`; el grupo `0x301FBAE1` queda acotado al color base efectivo, sin tocar el renderer)
+
+### S-24: matriz del nodo, descriptor de comandos y medición de la ruta de color (2026-12-11, solo investigación)
+
+Detalle completo en
+[`docs/reports/scene/S24_ACTOR_NODE_MATRIX_AND_RUNTIME_MEASUREMENT.md`](docs/reports/scene/S24_ACTOR_NODE_MATRIX_AND_RUNTIME_MEASUREMENT.md).
+
+**Qué se hizo.** Auditoría estática de los dos escritores que S-22 dejó abiertos
+(`[obj+8]+0xE0` y `obj+0x24`), comprobación de las vías de medición dinámica
+disponibles y revisión de las dos hipótesis de S-23 para el grupo
+`0x301FBAE1`, sin tocar renderer, ejecutable, `.DFX`/`.VFX` ni assets.
+
+**Hallazgos medidos.**
+
+1. `[obj+8]+0xE0` es un **puntero** a una única matriz `3×3 int16` estática en
+   `0x65CD60` (BSS), instalada por el constructor de nodo `FUN_004046CC`
+   (`0x404ADC–0x404AE2`) y rellenada por `FUN_0046DD40`. No es una matriz por
+   nodo ni un escalar. `obj+0x24` es el descriptor de comandos del slot de doble
+   búfer, escrito en `0x424B7F` dentro de `FUN_00424A93`.
+2. **Medición dinámica: no disponible.** `rea doctor` no encuentra Hopper,
+   Ghidra ni IDA; `rea execute-rizin-command` responde `capability_unavailable`
+   (`ERR_REA_WINDOWS_NATIVE`) y `rea debug-with-rizin` exige Linux (`/proc`).
+   Sin traza no se pueden leer `0x6474C4`, `0x646854`, `0x6468A0` ni el estado
+   de mezcla del fotograma 428.
+3. **El alfa `0x30` no mezcla:** el emisor escribe `+0xB = 0x30` como constante
+   y `FUN_0046ACD0`/`FUN_0046AA14` solo tocan los bytes RGB. La hipótesis (a)
+   de S-23 queda descartada.
+4. **El emisor por defecto del actor es `FUN_00425010`** (`[g+0x4C9C]`): los 506
+   polígonos no texturizados (flags `0x05`) toman la rama de tres colores por
+   vértice; `FUN_0042D6D7` (bit `0x100`) es una variante y su op 5 solo aplica
+   con `flags & 1 == 0`. El `payload` es el color **base**.
+5. **La atmósfera del actor está en el registro del nivel** (`[g+4]+0x48..4A =
+   36,6,8`; `+0x40..42 = 90,20,20`) y la fórmula multiplicativa no puede subir
+   el rojo por encima de 90. Por tanto el color base efectivo de los 255
+   polígonos de `0x301FBAE1` no es el `payload` del fichero (H1); la vía de una
+   niebla cálida (H2) exigiría un registro no documentado.
+6. La cifra `(224,111,47)` de S-19 **no aparece** en las capturas archivadas; el
+   naranja real del actor es ≈`(161,80,10)` y el cian del port `(30,186,224)`.
+
+**Veredicto.** Escritores localizados y demostrados; alfa descartado; el grupo
+`0x301FBAE1` queda acotado a un único punto (el color base efectivo en
+ejecución). No se modifica el renderer. Sin cambios de porcentaje: MAP7
+10/15 = 67 %, barra principal 10 % (1/10). Línea base: 572 + 15 checks, 0 fallos.
 
 ### S-23: constructor de la lista expandida de polígonos del actor (2026-12-10, solo investigación)
 

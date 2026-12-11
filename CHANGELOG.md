@@ -1,3 +1,44 @@
+## 2026-12-11 - 0.0.0 - S-24: matriz del nodo, descriptor de comandos y medición de la ruta de color (solo investigación)
+
+**Objeto.** Cerrar los dos escritores que S-22 dejó abiertos (`[obj+8]+0xE0` y
+`obj+0x24`), buscar una vía alternativa de medición dinámica y revisar las dos
+hipótesis de S-23 para el grupo `0x301FBAE1`. Sesión **solo de investigación**:
+no se modifica el renderer, el ejecutable, los assets ni el `.DFX`/`.VFX`.
+Informe completo en
+`docs/reports/scene/S24_ACTOR_NODE_MATRIX_AND_RUNTIME_MEASUREMENT.md`.
+
+**Matriz y descriptor.** `[obj+8]+0xE0` es un puntero a una única matriz `3x3
+int16` estática en `0x65CD60` (BSS), instalada por `FUN_004046CC`
+(`0x404ADC-0x404AE2`) y rellenada por `FUN_0046DD40`; no es una matriz por nodo
+ni un escalar. `obj+0x24` es el descriptor de comandos del slot de doble búfer,
+escrito en `0x424B7F` dentro de `FUN_00424A93`. `FUN_0047C599` y `FUN_00480E4C`
+usan `+0xE0` como escalar en otras estructuras y quedan descartados.
+
+**Medición dinámica.** No hay vía disponible: `rea doctor` no encuentra Hopper,
+Ghidra ni IDA; `rea execute-rizin-command` responde `capability_unavailable`
+(`ERR_REA_WINDOWS_NATIVE`) y `rea debug-with-rizin` exige Linux (`/proc`). Sin
+traza no se pueden leer `0x6474C4`, `0x646854`, `0x6468A0` ni el estado de mezcla
+del fotograma 428. El registro de luz del nivel sí se puede derivar: `[g+4]+0`
+ambiente, `+0x40..42` atmósfera por defecto `(90,20,20)` y `+0x48..4A` atmósfera
+del actor `(36,6,8)`.
+
+**Color.** La hipótesis (a) de S-23 (mezcla alfa del `0x30`) queda descartada:
+el emisor escribe `+0xB = 0x30` como constante y `FUN_0046ACD0`/`FUN_0046AA14`
+solo tocan los bytes RGB. El emisor por defecto del actor es `FUN_00425010`
+(`[g+0x4C9C]`); los 506 polígonos no texturizados (flags `0x05`) usan tres
+colores por vértice con el `payload` como color base y `FUN_0042D6D7` es una
+variante (bit `0x100`). Con la atmósfera del nivel la fórmula multiplicativa no
+puede subir el rojo por encima de 90, así que el color base efectivo de los 255
+polígonos de `0x301FBAE1` no es el del fichero (H1); la niebla cálida (H2)
+exigiría un registro no documentado. La cifra `(224,111,47)` de S-19 no aparece
+en las capturas archivadas: el naranja real es ~`(161,80,10)` y el cian del port
+`(30,186,224)`.
+
+**Pruebas.** `port/build.ps1 test` -> `exit=0`, suites finales `572 checks, 0
+failures` y `15 checks, 0 failures`; al no haber cambios de código son línea
+base, no validación de una corrección. Sin cambios de porcentaje: MAP7 10/15 =
+67 %, barra principal 10 % (1/10).
+
 ## 2026-12-10 - 0.0.0 - S-23: constructor de la lista expandida de poligonos del actor (solo investigacion)
 
 **Objeto.** Cerrar el bloqueo de S-22: localizar el constructor de la tabla de
