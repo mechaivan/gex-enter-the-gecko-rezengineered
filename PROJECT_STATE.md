@@ -8,7 +8,50 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-11 (S-24: se demuestra que `[obj+8]+0xE0` es un puntero a la matriz estática `0x65CD60` instalada por `FUN_004046CC` y que `obj+0x24` es el descriptor de comandos del slot; se cierra la vía de medición dinámica (REA sin motor, rizin solo Linux) y se descarta la mezcla alfa `0x30`; el grupo `0x301FBAE1` queda acotado al color base efectivo, sin tocar el renderer)
+**Last updated:** 2026-12-12 (S-25: se audita el cargador y el expansor de `tuxgex2_` y se demuestra que el `payload` no cambia; el motor lo usa como `0x00BBGGRR` (`byte0 = R`) y el port lo decodifica como `0x00RRGGBB`, por lo que `0x301FBAE1` es naranja `(225,186,31)` y no cian `(31,186,225)`; sin tocar el renderer)
+
+### S-25: cargador y expansor de `tuxgex2_` y origen del color base efectivo (2026-12-12, solo investigación)
+
+Detalle completo en
+[`docs/reports/scene/S25_MODEL_LOADER_EFFECTIVE_COLOR_TRACE.md`](docs/reports/scene/S25_MODEL_LOADER_EFFECTIVE_COLOR_TRACE.md).
+
+**Qué se hizo.** Auditoría del cargador `.DFX`, de la tabla de relocalización y
+del expansor de polígonos del modelo, siguiendo la ruta archivo → imagen →
+comando → `FUN_00425010`/`FUN_004258BD` → `FUN_0046ACD0`, sin tocar renderer,
+ejecutable, `.DFX`/`.VFX` ni assets.
+
+**Hallazgos medidos.**
+
+1. **El `payload` no cambia en carga.** La tabla de relocalización de MAP7 tiene
+   25 620 entradas; 109 caen en `polígono+8` y son exactamente los polígonos
+   texturados (punteros UV). Ninguno de los 506 colores no texturados se
+   relocaliza ni se reescribe: llegan a memoria byte a byte.
+2. **Tampoco cambia en la preparación.** `FUN_00471552` recorre los polígonos y
+   `FUN_00425010` (o su gemela `FUN_004258BD`) copia el `payload` verbatim a
+   `0x6474C4` y el resultado a `cmd+8`. La rama `flags & 8`, que copiaría el
+   color sin luz, no se ejecuta en ningún polígono (`0x05` ×506, `0x07` ×109).
+3. **Orden de canales demostrado.** `FUN_0046ACD0` usa `0x6474C4/C5/C6` como
+   R/G/B, con ambiente `0x646BC0/0x647568/0x64755C` y niebla
+   `0x6468A0/0x647574/0x647560`. El dword del `payload` es `0x00BBGGRR`
+   (`byte0 = R`), no `0x00RRGGBB`.
+4. **El grupo problemático es naranja en el motor.** `0x301FBAE1` =
+   `(225,186,31)`; el port lee `(31,186,225)`. La mano original medida
+   `(161,80,11)` es la base multiplicada por `(0,716; 0,430; 0,355)`, factores
+   ≤1: no hace falta ninguna rampa de luz.
+5. **No hay diferencia estructural entre grupos.** `0x301FBAE1` (255),
+   `0x301F9000` (146) y `0x309B6800` (54) comparten flags, comando de `0x20` B
+   y función de luz; 388 de 615 polígonos cruzan subpartes y el grupo no es una
+   región contigua. Solo cambia el valor del `payload`.
+6. **Residual de subparte.** Los 40 registros tienen `+4 = 0`; `+6` vale −1 en
+   tres y `(+6 + 1)` suma 617 en los 37 restantes; los rangos `+8/+A`
+   particionan los 334 vértices. El port asigna por rango de vértices y dibuja
+   los 615 polígonos; no afecta al color.
+
+**Veredicto.** Origen del color base demostrado: ni reescritura del `payload`
+ni rampa de luz; el defecto es el intercambio R/B del port. No se modifica el
+renderer: el arreglo se propone como S-26, con capturas y aceptación del
+usuario. Sin cambios de porcentaje: MAP7 10/15 = 67 %, barra principal 10 %
+(1/10). Línea base: 572 + 15 checks, 0 fallos.
 
 ### S-24: matriz del nodo, descriptor de comandos y medición de la ruta de color (2026-12-11, solo investigación)
 
@@ -80,10 +123,14 @@ del emisor y su epílogo, y se comprobó el recorrido del dword de color desde e
 4. **Orden de canales demostrado:** el dword llega sin reordenar a `cmd+8` y
    Glide lo interpreta como `0xAARRGGBB`; el byte alto (`0x30`/`0x34`) es alpha.
    La lectura `0x00RRGGBB` del port es correcta y no queda permutación pendiente.
+   *(Rectificado por S-25: el orden real es `0x00BBGGRR`, `byte0 = R`; el port
+   intercambia R/B.)*
 5. El grupo `0x301FBAE1` es `(31,186,225)` con el orden ya demostrado y la
    fórmula es multiplicativa: no puede alcanzar `(224,111,47)`. El defecto está
    en el color base que usa el original para esos 255 polígonos (mezcla alfa del
    `0x30` o remapa de material), medible solo en ejecución.
+   *(Superado por S-25: el grupo es naranja `(225,186,31)` y la mano medida
+   `(161,80,11)` es su versión iluminada; no hay mezcla alfa ni remapeo.)*
 
 **Veredicto.** La construcción y el `payload → color base` quedan cerrados; el
 color efectivo del grupo anómalo y los parámetros del fotograma 428 no se pueden
@@ -123,8 +170,8 @@ registros de vértice, polígono y UV de `tuxgex2_` con sondas C.
    u8 flags; u32 payload`. Banderas `0x05` (506 polígonos) y `0x07` (109). El
    bit `0x02` marca texturizado: el payload es un **offset a un registro de UV de
    16 B** cuyo `+0xC` es el color, constante `0x34808080` (gris). Sin ese bit el
-   payload es un dword de color que el port lee como `0x00RRGGBB`; el orden de
-   canales no queda demostrado y S-21 §8 descarta toda permutación global.
+   payload es un dword de color que el port lee como `0x00RRGGBB`; S-25
+   demuestra que el orden real es `0x00BBGGRR` (`byte0 = R`).
 
 **Veredicto.** El mecanismo queda reconstruido y el `shade` identificado; la
 causa del tono del grupo `0x301FBAE1` no se cierra porque la luz es multiplicativa

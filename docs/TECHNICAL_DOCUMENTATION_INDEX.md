@@ -27,6 +27,7 @@ La raíz del repositorio está reservada para la presentación del proyecto y la
 - [S22 - Color por vértice y papel del `shade` del actor de MAP7: fórmula Q12, normales `0x558800` y constructor pendiente](reports/scene/S22_VERTEX_COLOR_LIGHTING.md)
 - [S23 - Constructor de la lista expandida de polígonos del actor: métodos `+0x4C98`/`+0x4C9C`, descriptor de comandos, `payload → color base` y orden `AARRGGBB`](reports/scene/S23_ACTOR_EXPANDED_POLYGON_CONSTRUCTOR.md)
 - [S24 - Matriz del nodo del actor, descriptor de comandos y medición de la ruta de color: escritores `+0xE0`/`obj+0x24`, alfa `0x30` descartado y grupo `0x301FBAE1` acotado](reports/scene/S24_ACTOR_NODE_MATRIX_AND_RUNTIME_MEASUREMENT.md)
+- [S25 - Cargador y expansor de `tuxgex2_` y origen del color base efectivo: relocalización, `payload` intacto, orden `0x00BBGGRR` y grupo `0x301FBAE1` naranja](reports/scene/S25_MODEL_LOADER_EFFECTIVE_COLOR_TRACE.md)
 
 ### R4 — Renderer y estabilidad D3D11
 - [Auditoría final R4](reports/r4/R4_AUDITORIA_FINAL.md)

@@ -1,8 +1,8 @@
 # Panel de progreso — metodología y datos
 
-**Última revisión:** 2026-12-11  
+**Última revisión:** 2026-12-12  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-24 (matriz del nodo y medición de la ruta de color, solo investigación: `[obj+8]+0xE0` es un puntero a la matriz estática `0x65CD60` instalada por `FUN_004046CC` y rellenada por `FUN_0046DD40`; `obj+0x24` es el descriptor de comandos del slot, escrito en `0x424B7F`; no hay medición dinámica disponible en esta máquina y el byte `0x30` no activa mezcla alfa; el emisor por defecto es `FUN_00425010` y el grupo `0x301FBAE1` queda acotado al color base efectivo en ejecución), publicado en `dev/gex` sin tocar el renderer, el ejecutable ni los assets. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7).
+**Último hito incorporado:** S-25 (cargador y expansor de `tuxgex2_` y origen del color base efectivo, solo investigación: la tabla de relocalización de MAP7 solo toca los 109 `polígono+8` texturados y los 506 colores llegan intactos a memoria; el emisor copia el `payload` verbatim a `0x6474C4` y `FUN_0046ACD0` lo usa como R/G/B, de modo que el dword es `0x00BBGGRR` y `0x301FBAE1` es naranja `(225,186,31)` —el cian `(31,186,225)` del port es el intercambio R/B—), publicado en `dev/gex` sin tocar el renderer, el ejecutable ni los assets. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7).
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -127,19 +127,23 @@ ancla del anfitrión es una reconstrucción declarada. El recuento **no cambia**
 encuadre exacto del menú (entregable 13) sigue abierto. Quedan pendientes el
 ciclo completo del idle, el *depth buffer* y la navegación funcional.
 
-S-21, S-22, S-23 y S-24 tampoco mueven el recuento: son investigación sobre la
-ruta de color del actor. S-21 descarta la «tabla de color/luz de 256 entradas»
-como paleta (es un LUT de brillo `min(2i,255)`, ya reproducido en `geometry.c`) y
-S-22 demuestra la fórmula real de color por vértice —tres luces Q12, matriz de
-color, ambiente y atmósfera, todo punto fijo— e identifica el `shade` como índice
-de la esfera de normales `0x558800`, no como brillo. S-23 localiza ese
-constructor (lista de comandos emitida por `+0x4C98`/`+0x4C9C` en una tabla de
-orden por profundidad por objeto) y demuestra el orden `AARRGGBB` del `payload`.
-S-24 demuestra que la matriz del nodo es el puntero estático `0x65CD60`
-(`FUN_004046CC`/`FUN_0046DD40`), cierra la vía de medición dinámica disponible y
-descarta la mezcla alfa del `0x30`; con la atmósfera del nivel el rojo del grupo
-`0x301FBAE1` no puede pasar de 90, así que el color base efectivo en ejecución
-sigue pendiente y el renderer no cambia.
+S-21, S-22, S-23, S-24 y S-25 tampoco mueven el recuento: son investigación
+sobre la ruta de color del actor. S-21 descarta la «tabla de color/luz de 256
+entradas» como paleta (es un LUT de brillo `min(2i,255)`, ya reproducido en
+`geometry.c`) y S-22 demuestra la fórmula real de color por vértice —tres luces
+Q12, matriz de color, ambiente y atmósfera, todo punto fijo— e identifica el
+`shade` como índice de la esfera de normales `0x558800`, no como brillo. S-23
+localiza ese constructor (lista de comandos emitida por `+0x4C98`/`+0x4C9C` en
+una tabla de orden por profundidad por objeto). S-24 demuestra que la matriz del
+nodo es el puntero estático `0x65CD60` (`FUN_004046CC`/`FUN_0046DD40`), cierra
+la vía de medición dinámica disponible y descarta la mezcla alfa del `0x30`.
+S-25 audita el cargador y el expansor: la tabla de relocalización solo toca los
+109 `polígono+8` texturados y los 506 colores no texturados llegan intactos a
+memoria; el emisor copia el `payload` verbatim y `FUN_0046ACD0` lo usa como
+R/G/B, así que el orden real es `0x00BBGGRR` (`byte0 = R`) y `0x301FBAE1` es
+naranja `(225,186,31)`: el cian `(31,186,225)` del port es el intercambio R/B.
+Con eso, el color base deja de estar pendiente; el arreglo del canal se propone
+como S-26 y el renderer no cambia en S-25.
 
 ### Audio — 3/4
 

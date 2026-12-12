@@ -1,3 +1,62 @@
+## 2026-12-12 - 0.0.0 - S-25: cargador y expansor de `tuxgex2_` y origen del color base efectivo (solo investigación)
+
+**Objeto.** Localizar el origen del color base efectivo del grupo `0x301FBAE1`
+(255 polígonos cianes en el port y naranjas en el original) auditando el
+cargador y el expansor del modelo, sin presuponer que el `payload` cambia.
+Sesión **solo de investigación**: no se modifica el renderer, el ejecutable,
+los assets ni el `.DFX`/`.VFX`. Informe completo en
+`docs/reports/scene/S25_MODEL_LOADER_EFFECTIVE_COLOR_TRACE.md`.
+
+**Cargador.** El contenedor de MAP7 tiene `count = 25 620` y la imagen empieza
+en el fichero en `0x19800` (`4*aligned`, `aligned = 26 112`). El cargador
+`FUN_00461E0B` usa el relocalizador `FUN_004735C0` con `delta = B` y compacta la
+imagen a `B`. De las 25 620 entradas, 109 caen exactamente en `polígono+8`: son
+los polígonos texturados (`flags = 0x07`), cuyo `payload` es un puntero UV (92
+al registro constante `0x000D01BC` y 17 a otros). **Ninguno de los 506 colores
+no texturados se relocaliza**: llegan a memoria byte a byte.
+
+**Expansor.** `FUN_00471552` obtiene el modelo de
+`[obj+0x18] → +0xC → [obj+0xC2]` y llama al emisor por polígono; el camino del
+anfitrión es `FUN_00425010` (`*0x4C9C`), con `FUN_004258BD` como variante
+gemela. El `payload` se copia sin máscara a `0x6474C4` (`0x425833`), se llama a
+`FUN_0046ACD0` y los tres resultados van a `cmd+8/+0x10/+0x18` (`0x425851`,
+`0x42585D`, `0x425869`), con comando de `0x20` B. La rama `flags & 8` copia el
+color sin luz, pero no se ejecuta: los 615 polígonos son `0x05` (506) o `0x07`
+(109).
+
+**Orden de canales.** `FUN_0046ACD0` usa `0x6474C4/C5/C6` como R/G/B, con
+ambiente `0x646BC0/0x647568/0x64755C` y niebla `0x6468A0/0x647574/0x647560`; el
+byte `0x30` no participa. Por tanto el `payload` es `0x00BBGGRR`
+(`byte0 = R`), no `0x00RRGGBB`. `0x301FBAE1` es naranja `(225,186,31)` en el
+motor y `(31,186,225)` en el port: el cian es el intercambio R/B. La mano
+original medida `(161,80,11)` es la base multiplicada por
+`(0,716; 0,430; 0,355)`, factores ≤1; el máximo rojo del original (224) queda
+por debajo de la base (225), así que **no hace falta ninguna rampa de luz**.
+
+**Comparación de grupos.** `0x301FBAE1` (255), `0x301F9000` (146) y
+`0x309B6800` (54) comparten flags `0x05`, comando de `0x20` B y función de luz;
+388 de los 615 polígonos tienen vértices en más de una subparte y el grupo no
+es una región contigua. Las cuatro extremidades (7 polígonos cada una) son islas
+de vértices y todas son `0x301FBAE1`. La única diferencia relevante es el valor
+del `payload` y su decodificación.
+
+**Residual.** Los 40 registros de subparte tienen `+4 = 0`; `+6` vale −1 en
+tres y la suma de `(+6 + 1)` es 617 en los 37 restantes, dos más que los 615
+polígonos; los rangos `+8/+A` particionan exactamente los 334 vértices. El port
+asigna por rango de vértices y dibuja los 615; el residual no afecta al color.
+
+**Correcciones.** S-19 §9.1 (rampa) queda refutada: la comparación era entre
+`0x309B6800` en el port y `0x301FBAE1` en el original. S-23 §4 corrige
+`AARRGGBB` por `0x00BBGGRR`. S-24 §6.6 descarta H1 (reescritura del `payload`)
+y H2 (atmósfera cálida no documentada). El comentario de `actor_scene.c` que
+llama «hocico/manos naranja» a `0x309B6800` describe el resultado permutado del
+port.
+
+**Veredicto.** Origen demostrado; no se toca el renderer. El arreglo (cambiar
+la decodificación R/B en `actor_scene.c`) se propone como S-26, con capturas
+DX11 y aceptación del usuario. Sin cambios de porcentaje: MAP7 10/15 = 67 %,
+barra principal 10 % (1/10). Línea base: 572 + 15 checks, 0 fallos.
+
 ## 2026-12-11 - 0.0.0 - S-24: matriz del nodo, descriptor de comandos y medición de la ruta de color (solo investigación)
 
 **Objeto.** Cerrar los dos escritores que S-22 dejó abiertos (`[obj+8]+0xE0` y
