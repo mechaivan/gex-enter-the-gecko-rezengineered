@@ -1,3 +1,38 @@
+## 2026-12-13 - 0.0.0 - S-26: corrección del orden de canales del `payload` de los actores
+
+**Objeto.** Aplicar en el port la conclusión de S-25: el color de un polígono
+plano del actor es `0x00BBGGRR` (`byte0 = R`, `byte1 = G`, `byte2 = B`) y el
+port lo leía como `0x00RRGGBB`. Informe completo en
+`docs/reports/scene/S26_ACTOR_PAYLOAD_CHANNEL_ORDER_FIX.md`.
+
+**Cambio.** `port/src/scene/actor_scene.c` decodifica el `payload` en
+`actor_payload_color` (byte 0 → R, byte 1 → G, byte 2 → B), conserva la
+división entre 2 y deja que `geometry.c` aplique una sola vez la tabla
+`min(2c,255)`. Con `0x301FBAE1` = `(225,186,31)`, la emisión entrega
+`(112,93,15)` y la tabla devuelve `(224,186,30)`; sin dividir saturaría a 255.
+El byte alto `0x30` no es alfa y se fija `0xFF`. No se toca ninguna otra parte
+del renderer: luz Q12, normales, niebla, matrices, texturas, geometría,
+subpartes, orden de dibujo, cámara, BSP, cielo, menú ni otros actores.
+
+**Pruebas.** 545 comprobaciones nuevas en `port/tests/test_actor_scene.c`
+(768 → 1313): los siete `payload` del anfitrión, límites (`0x00000000`,
+`0x00FFFFFF`, `0x00123456`), canales iguales (`0x00808080`) y detección
+explícita de la inversión R/B (`0x00FF0000` azul, `0x000000FF` rojo). En el
+pipeline se comprueban los 506 planos, los colores de emisión por grupo y que
+`gex_geometry_build` produce el color del motor sin ningún color permutado.
+`port/build.ps1 test`: 0 fallos en toda la suite.
+
+**Validación visual.** Captura DX11 real a 960×540 con la cámara congelada en
+la muestra 429 y el fotograma 428 de S-24. Los siete recuentos de píxeles y sus
+cajas son idénticos antes y después: solo cambia el orden de canales. Manos y
+pies pasan de cian a naranja/amarillo del motor, la cresta a rojo y el
+hocico/vientre a azul; el smoking no cambia. Capturas locales en
+`%TEMP%\s26\` (galería HTML y ZIP incluidos); no se publican. La corrección
+técnica queda cerrada y la **aceptación visual pendiente** de revisión del
+usuario. Sigue pendiente el sombreado por vértice (`(161,80,11)` iluminado
+frente al `(224,186,30)` plano) y el z-buffer de actores. Sin cambios de
+porcentaje: MAP7 10/15 = 67 %, barra principal 10 % (1/10).
+
 ## 2026-12-12 - 0.0.0 - S-25: cargador y expansor de `tuxgex2_` y origen del color base efectivo (solo investigación)
 
 **Objeto.** Localizar el origen del color base efectivo del grupo `0x301FBAE1`

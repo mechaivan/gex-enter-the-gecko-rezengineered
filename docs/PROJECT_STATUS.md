@@ -1,8 +1,8 @@
 # Panel de progreso — metodología y datos
 
-**Última revisión:** 2026-12-12  
+**Última revisión:** 2026-12-13  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-25 (cargador y expansor de `tuxgex2_` y origen del color base efectivo, solo investigación: la tabla de relocalización de MAP7 solo toca los 109 `polígono+8` texturados y los 506 colores llegan intactos a memoria; el emisor copia el `payload` verbatim a `0x6474C4` y `FUN_0046ACD0` lo usa como R/G/B, de modo que el dword es `0x00BBGGRR` y `0x301FBAE1` es naranja `(225,186,31)` —el cian `(31,186,225)` del port es el intercambio R/B—), publicado en `dev/gex` sin tocar el renderer, el ejecutable ni los assets. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7).
+**Último hito incorporado:** S-26 (corrección del orden de canales del `payload` de los actores: `actor_scene.c` decodifica ya `0x00BBGGRR` —`byte0 = R`—, conserva la división entre 2 y la tabla `min(2c,255)` de `geometry.c`; se añaden 545 comprobaciones de los siete grupos con límites y detección de inversión R/B, y la captura DX11 del fotograma 428 muestra manos y pies naranjas, cresta roja y hocico azul. Corrección técnica cerrada; aceptación visual pendiente de revisión del usuario), publicado en `dev/gex` sin tocar `main`. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7).
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -142,8 +142,12 @@ S-25 audita el cargador y el expansor: la tabla de relocalización solo toca los
 memoria; el emisor copia el `payload` verbatim y `FUN_0046ACD0` lo usa como
 R/G/B, así que el orden real es `0x00BBGGRR` (`byte0 = R`) y `0x301FBAE1` es
 naranja `(225,186,31)`: el cian `(31,186,225)` del port es el intercambio R/B.
-Con eso, el color base deja de estar pendiente; el arreglo del canal se propone
-como S-26 y el renderer no cambia en S-25.
+Con eso, el color base deja de estar pendiente y el arreglo del canal se aplica
+en S-26: `actor_scene.c` decodifica `0x00BBGGRR`, conserva la división entre 2 y
+la tabla `min(2c,255)` una sola vez; las capturas DX11 del fotograma 428
+muestran los siete grupos en los colores del motor. La corrección técnica queda
+cerrada; la aceptación visual sigue pendiente de revisión del usuario. No cambia
+el recuento.
 
 ### Audio — 3/4
 

@@ -23,10 +23,15 @@
 
 #include "gex/actor_scene.h"
 #include "gex/camera.h"
+#include "gex/geometry.h"
 #include "gex/scene_level.h"
 
 #include <stdio.h>
 #include <string.h>
+
+#ifdef GEX_ACTOR_SCENE_TEST
+extern uint32_t gex_actor_scene_test_payload_color(uint32_t payload);
+#endif
 
 static int checks;
 static int failures;
@@ -80,6 +85,165 @@ static int has_texture(const uint16_t *list, size_t n, uint16_t texture)
         }
     }
     return 0;
+}
+
+/* ======================================================================
+ * S-26: orden de canales del payload de color de los actores.
+ *
+ * S-25 demostro que el motor guarda el color como 0x00BBGGRR (byte 0 = R,
+ * byte 1 = G, byte 2 = B). La comprobacion va en dos niveles:
+ *
+ *   - decodificacion: `actor_payload_color` produce el AARRGGBB de emision
+ *     a la mitad, incluidos los limites y los canales iguales o cero;
+ *   - pipeline completo: los 615 triangulos del anfitrion pasan por
+ *     `gex_geometry_build`, cuya tabla min(2*c,255) debe devolver el color
+ *     del motor; ademas, los colores permutados (la lectura R/B
+ *     equivocada) NO pueden aparecer.
+ * ====================================================================== */
+
+typedef struct payload_case {
+    uint32_t payload;
+    uint8_t  r, g, b;          /* color del motor */
+    unsigned n;                /* poligonos del grupo en el anfitrion */
+} payload_case;
+
+static const payload_case kPayloadGroups[7] = {
+    {0x301FBAE1u, 225, 186,  31, 255},  /* naranja: manos, pies, antebrazos */
+    {0x301F9000u,   0, 144,  31, 146},  /* verde: piel */
+    {0x309B6800u,   0, 104, 155,  54},  /* azul: hocico y manos */
+    {0x300000ACu, 172,   0,   0,  20},  /* rojo */
+    {0x3088004Fu,  79,   0, 136,  14},  /* violeta */
+    {0x303636BEu, 190,  54,  54,   9},  /* rojo */
+    {0x305F5FBBu, 187,  95,  95,   8},  /* rosa */
+};
+
+static uint32_t expect_emission_color(uint8_t r, uint8_t g, uint8_t b)
+{
+    return 0xFF000000u | ((uint32_t)(r / 2u) << 16) |
+           ((uint32_t)(g / 2u) << 8) | (uint32_t)(b / 2u);
+}
+
+static uint8_t expect_table(uint8_t c)
+{
+    unsigned v = (unsigned)c * 2u;
+    return (uint8_t)(v > 255u ? 255u : v);
+}
+
+static uint32_t expect_pipeline_color(uint8_t r, uint8_t g, uint8_t b)
+{
+    return 0xFF000000u |
+           ((uint32_t)expect_table((uint8_t)(r / 2u)) << 16) |
+           ((uint32_t)expect_table((uint8_t)(g / 2u)) << 8) |
+           (uint32_t)expect_table((uint8_t)(b / 2u));
+}
+
+static void check_payload_decode(void)
+{
+#ifdef GEX_ACTOR_SCENE_TEST
+    /* Limites y canales iguales o cero. El byte alto (0x30 o 0x00) no es
+     * alfa: la emision siempre queda opaca (0xFF). */
+    static const struct {
+        uint32_t payload;
+        uint32_t expected;
+    } edges[] = {
+        {0x00000000u, 0xFF000000u},  /* negro */
+        {0x00FFFFFFu, 0xFF7F7F7Fu},  /* blanco: 255 -> 127 */
+        {0x00123456u, 0xFF2B1A09u},  /* R=0x56 G=0x34 B=0x12 */
+        {0x00808080u, 0xFF404040u},  /* canales iguales */
+        {0x000000FFu, 0xFF7F0000u},  /* byte 0 = R */
+        {0x0000FF00u, 0xFF007F00u},  /* byte 1 = G */
+        {0x00FF0000u, 0xFF00007Fu},  /* byte 2 = B */
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(kPayloadGroups) / sizeof(kPayloadGroups[0]); i++) {
+        const payload_case *g = &kPayloadGroups[i];
+        CHECK_EQ_U(gex_actor_scene_test_payload_color(g->payload),
+                   expect_emission_color(g->r, g->g, g->b));
+    }
+    for (i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
+        CHECK_EQ_U(gex_actor_scene_test_payload_color(edges[i].payload),
+                   edges[i].expected);
+    }
+    /* Detector directo de la inversion R/B: 0x00FF0000 es AZUL en el motor
+     * y 0x000000FF es ROJO. */
+    CHECK_EQ_U((gex_actor_scene_test_payload_color(0x00FF0000u) >> 16) & 0xFFu,
+               0u);
+    CHECK_EQ_U((gex_actor_scene_test_payload_color(0x000000FFu) >> 16) & 0xFFu,
+               127u);
+#endif
+}
+
+static void check_host_color_pipeline(const gex_scene_level *scene)
+{
+    const size_t base = scene->emit.count - scene->actor_triangles;
+    gex_emit_output host;
+    gex_geometry geom;
+    size_t i;
+    int host_flat = 0;
+
+    memset(&host, 0, sizeof(host));
+    host.tris = scene->emit.tris + base;
+    host.count = 615u;
+    host.capacity = 615u;
+
+    /* Nivel 1: color de emision de cada poligono plano, antes de la tabla
+     * de geometry.c. */
+    for (i = 0; i < host.count; i++) {
+        const gex_emit_triangle *tri = &host.tris[i];
+        size_t k;
+        if (tri->texture != GEX_ACTOR_NO_TEXTURE) {
+            continue;
+        }
+        host_flat++;
+        for (k = 0; k < 7u; k++) {
+            uint32_t want = expect_emission_color(kPayloadGroups[k].r,
+                                                  kPayloadGroups[k].g,
+                                                  kPayloadGroups[k].b);
+            if (tri->color[0] == want) {
+                CHECK(tri->color[1] == want && tri->color[2] == want);
+            }
+        }
+    }
+    CHECK_EQ_U(host_flat, 506u);
+    for (i = 0; i < 7u; i++) {
+        const payload_case *g = &kPayloadGroups[i];
+        uint32_t want = expect_emission_color(g->r, g->g, g->b);
+        size_t t, count = 0;
+        for (t = 0; t < host.count; t++) {
+            if (host.tris[t].texture == GEX_ACTOR_NO_TEXTURE &&
+                host.tris[t].color[0] == want) {
+                count++;
+            }
+        }
+        printf("payload 0x%08X: emision=0x%08X poligonos=%u\n",
+               (unsigned)g->payload, (unsigned)want, (unsigned)count);
+        CHECK_EQ_U(count, g->n);
+    }
+
+    /* Nivel 2: pipeline completo (tabla 0x555158 de geometry.c). */
+    CHECK(gex_geometry_build(&host, &geom) == GEX_GEOM_OK);
+    for (i = 0; i < 7u; i++) {
+        const payload_case *g = &kPayloadGroups[i];
+        uint32_t want = expect_pipeline_color(g->r, g->g, g->b);
+        uint32_t wrong = expect_pipeline_color(g->b, g->g, g->r);
+        size_t v, right = 0, permuted = 0;
+        for (v = 0; v < geom.vertex_count; v++) {
+            if (geom.vertices[v].color == want) {
+                right++;
+            }
+            if (geom.vertices[v].color == wrong) {
+                permuted++;
+            }
+        }
+        printf("payload 0x%08X: vertice=0x%08X encontrados=%u "
+               "permutado=0x%08X encontrados=%u\n",
+               (unsigned)g->payload, (unsigned)want, (unsigned)right,
+               (unsigned)wrong, (unsigned)permuted);
+        CHECK(right > 0u);
+        CHECK_EQ_U(permuted, 0u);
+    }
+    gex_geometry_free(&geom);
 }
 
 static void check_flipbook(gex_actor_scene *actors, uint32_t frame,
@@ -144,6 +308,8 @@ int main(void)
     uint16_t textures[GEX_ACTOR_SCENE_MAX_TEXTURES];
     size_t texture_count;
     uint32_t i;
+
+    check_payload_decode();
 
     if (path == NULL) {
         printf("SKIP: MAP7.DFX no encontrado\n");
@@ -260,6 +426,9 @@ int main(void)
             CHECK_EQ_U(textured, 109u);
             CHECK_EQ_U(bad_color, 0u);
         }
+
+        /* S-26: los siete payloads del anfitrion, de la emision al vertice. */
+        check_host_color_pipeline(&scene);
 
         /* S-19: la llama de cada antorcha. Los 76 triangulos de `tork____`
          * van tras el anfitrion y las farolas, dos instancias de 38; en cada

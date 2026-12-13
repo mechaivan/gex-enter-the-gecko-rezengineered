@@ -8,7 +8,40 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-12 (S-25: se audita el cargador y el expansor de `tuxgex2_` y se demuestra que el `payload` no cambia; el motor lo usa como `0x00BBGGRR` (`byte0 = R`) y el port lo decodifica como `0x00RRGGBB`, por lo que `0x301FBAE1` es naranja `(225,186,31)` y no cian `(31,186,225)`; sin tocar el renderer)
+**Last updated:** 2026-12-13 (S-26: se corrige en el port el orden de canales del `payload` de los actores —`0x00BBGGRR`, `byte0 = R`— en `actor_scene.c`; se añaden 545 comprobaciones de los siete grupos en decodificación y pipeline, y la captura DX11 del fotograma 428 ya muestra manos, pies y cabeza en los colores del motor. Corrección técnica cerrada; aceptación visual pendiente de revisión del usuario)
+
+### S-26: corrección del orden de canales del `payload` de los actores (2026-12-13, corrección de renderer)
+
+Detalle completo en
+[`docs/reports/scene/S26_ACTOR_PAYLOAD_CHANNEL_ORDER_FIX.md`](docs/reports/scene/S26_ACTOR_PAYLOAD_CHANNEL_ORDER_FIX.md).
+
+**Qué se hizo.** Se aplica en `port/src/scene/actor_scene.c` la conclusión de
+S-25: el color del polígono plano es `0x00BBGGRR` (`byte0 = R`, `byte1 = G`,
+`byte2 = B`). La decodificación pasa a `actor_payload_color`, conserva la
+división entre 2 y deja que `geometry.c` aplique una sola vez la tabla
+`min(2c,255)`. No se toca ninguna otra parte del renderer.
+
+**Hallazgos y resultado.**
+
+1. **Interacción demostrada:** con `0x301FBAE1` = `(225,186,31)`, la emisión
+   entrega `(112,93,15)` y la tabla devuelve `(224,186,30)`; sin dividir la
+   tabla satura a `255`, y dividiendo dos veces se pierde la compensación.
+2. **Los siete grupos del anfitrión** producen el color del motor en emisión y
+   tras el pipeline; el recuento de píxeles y las cajas de las capturas son
+   idénticos antes y después, solo con los canales reordenados.
+3. **Regresiones:** 545 comprobaciones nuevas (768 → 1313) en dos niveles, con
+   límites, canales iguales o cero y detección explícita de una futura
+   inversión R/B. `port/build.ps1 test`: 0 fallos en toda la suite.
+4. **Validación visual:** captura DX11 a 960×540 con la cámara congelada en la
+   muestra 429 y el fotograma 428 de S-24. Manos y pies pasan de cian a
+   naranja/amarillo del motor, la cresta a rojo y el hocico/vientre a azul; el
+   smoking no cambia.
+
+**Veredicto.** Corrección técnica cerrada. La aceptación visual queda pendiente
+de que el usuario revise las capturas locales (`%TEMP%\s26\`). Sin cambios de
+porcentaje: MAP7 10/15 = 67 %, barra principal 10 % (1/10). Sigue pendiente el
+sombreado por vértice del original (el naranja plano del port no alcanza el
+`(161,80,11)` iluminado) y el z-buffer de actores.
 
 ### S-25: cargador y expansor de `tuxgex2_` y origen del color base efectivo (2026-12-12, solo investigación)
 
@@ -172,6 +205,7 @@ registros de vértice, polígono y UV de `tuxgex2_` con sondas C.
    16 B** cuyo `+0xC` es el color, constante `0x34808080` (gris). Sin ese bit el
    payload es un dword de color que el port lee como `0x00RRGGBB`; S-25
    demuestra que el orden real es `0x00BBGGRR` (`byte0 = R`).
+   *(Aplicado por S-26: `actor_scene.c` decodifica ya `byte0 = R`.)*
 
 **Veredicto.** El mecanismo queda reconstruido y el `shade` identificado; la
 causa del tono del grupo `0x301FBAE1` no se cierra porque la luz es multiplicativa

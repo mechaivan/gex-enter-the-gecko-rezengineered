@@ -73,6 +73,45 @@ static const int32_t kTorchPosition[2][3] = {
 #define GEX_ACTOR_HOST_TINT 0xFF636942u /* (0x63,0x39,0x42) x2 = (198,114,132) */
 #define GEX_ACTOR_NO_TINT   0xFFFFFFFFu
 
+/*
+ * S-26: color de emision de un poligono plano del actor.
+ *
+ * S-25 demostro, con las instrucciones de FUN_0046ACD0 (0x46B1C0 lee
+ * 0x6474C4 como R, 0x46B1D3 lee 0x6474C5 como G y 0x46B1E7 lee 0x6474C6
+ * como B), que el payload del poligono es 0x00BBGGRR: byte 0 = R, byte 1 =
+ * G y byte 2 = B. La lectura anterior tomaba el byte 2 como R y el byte 0
+ * como B, de modo que intercambiaba rojo y azul (0x301FBAE1, naranja
+ * (225,186,31) en el motor, salia cian (31,186,225) en el port).
+ *
+ * La division entre 2 no es una perdida de color: `color_to_vertex`
+ * (geometry.c) aplica a TODO vertice la tabla del original 0x555158,
+ * `tabla[c] = min(2*c, 255)`. Entregar aqui la mitad hace que esa tabla
+ * devuelva el valor del motor (a lo sumo 1 menos por el truncamiento de los
+ * canales impares: 225 -> 112 -> 224; 31 -> 15 -> 30). Sin dividir, la tabla
+ * satura (min(2*225,255) = 255) y el actor sale neon. La compensacion se
+ * aplica UNA sola vez, en geometry.c; aqui solo se reordena el payload.
+ */
+static uint32_t actor_payload_color(uint32_t payload)
+{
+    uint32_t r = payload & 0xFFu;
+    uint32_t g = (payload >> 8) & 0xFFu;
+    uint32_t b = (payload >> 16) & 0xFFu;
+
+    r /= 2u;
+    g /= 2u;
+    b /= 2u;
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+#ifdef GEX_ACTOR_SCENE_TEST
+/* Gancho de pruebas (mismo patron que GEX_GEOM_TEST_FAULT_INJECT): expone la
+ * decodificacion exacta que usa el cargador de la capa. */
+uint32_t gex_actor_scene_test_payload_color(uint32_t payload)
+{
+    return actor_payload_color(payload);
+}
+#endif
+
 /* Ancla del anfitrion: origen de la pose medida (registro 0). Es el pie del
  * actor en el mundo y el punto que NO se mueve al aplicar la escala 3/4. */
 static const int32_t kAnchor[3] = { 2850, 175, 22 };
@@ -443,21 +482,19 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
                 dst->v[k] = uv.v[k];
             }
         } else {
-            /* Payload 0xAARRGGBB (S-19, confirmado con la referencia): el
-             * byte alto (0x30) no es alfa util, se fija opaco. El color se
-             * entrega a la MITAD porque `color_to_vertex` (geometry.c) aplica
-             * la tabla del original min(2*c,255) a todo vertice, tambien a
-             * los actores: la mitad del payload reproduce el valor crudo del
-             * original. Entregarlo sin dividir (probado) da neon sobresaturado,
-             * p. ej. verde (62,255,0) en vez de (30,144,0).
+            /* S-26: el payload de un poligono plano es 0x00BBGGRR (S-25:
+             * FUN_0046ACD0 lee byte 0 = R, byte 1 = G, byte 2 = B). La
+             * funcion devuelve ya el AARRGGBB de emision a la MITAD, para
+             * que la tabla min(2*c,255) de `color_to_vertex` (geometry.c)
+             * recupere el color del motor sin saturar ni duplicar la
+             * compensacion. Ver el comentario de `actor_payload_color`.
              *
-             * Los grupos medidos y su region en la referencia original
-             * (1024x768, fotograma 428): 0x301F9000 piel verde (146 pol.),
-             * 0x309B6800 hocico/manos naranja (54), 0x301FBAE1 manos, pies
-             * y antebrazos (255; cian en el port, naranja en el original,
-             * ver limite de la rampa de luz en el informe), 0x3088004F
-             * detalle magenta (14), 0x305F5FBB / 0x303636BE / 0x300000AC
-             * detalles del ojo y del zapato.
+             * Grupos del anfitrion (S-25, fotograma 428): 0x301FBAE1
+             * (225,186,31) naranja, manos/pies/antebrazos (255 pol.);
+             * 0x301F9000 (0,144,31) verde, piel (146); 0x309B6800
+             * (0,104,155) azul, hocico/manos (54); 0x300000AC (172,0,0)
+             * rojo (20); 0x3088004F (79,0,136) violeta (14); 0x303636BE
+             * (190,54,54) rojo (9); 0x305F5FBB (187,95,95) rosa (8).
              *
              * S-19: los poligonos planos NO llevan textura. Con textura 0 el
              * atlas del nivel (que ahora recibe el 0 del actor) si contiene
@@ -465,15 +502,8 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
              * multiplicaba sobre toda la piel: de ahi el tono oscuro y
              * moteado. Se marca con 0x3FFF, el centinela "sin textura" que
              * la aplicacion excluye del atlas. */
-            uint32_t rgb = poly.uv_ptr;
-            uint32_t r = (rgb >> 16) & 0xFFu;
-            uint32_t g = (rgb >> 8) & 0xFFu;
-            uint32_t bl = rgb & 0xFFu;
             dst->texture = GEX_ACTOR_NO_TEXTURE;
-            r /= 2u;
-            g /= 2u;
-            bl /= 2u;
-            dst->color = 0xFF000000u | (r << 16) | (g << 8) | bl;
+            dst->color = actor_payload_color(poly.uv_ptr);
         }
     }
     b->pcount += model.polygon_count;
