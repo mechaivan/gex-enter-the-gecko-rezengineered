@@ -8,7 +8,61 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-13 (S-26: se corrige en el port el orden de canales del `payload` de los actores —`0x00BBGGRR`, `byte0 = R`— en `actor_scene.c`; se añaden 545 comprobaciones de los siete grupos en decodificación y pipeline, y la captura DX11 del fotograma 428 ya muestra manos, pies y cabeza en los colores del motor. Corrección técnica cerrada; aceptación visual pendiente de revisión del usuario)
+**Last updated:** 2026-12-13 (S-27: auditoría de fidelidad visual del anfitrión `tuxgex2_` con capturas reales, comparativas por región y medición de color: se demuestra que la camisa sale verde claro por una errata de un byte en el tinte `GEX_ACTOR_HOST_TINT` —`0xFF636942` en lugar de `0xFF633942`— y que el resto de la diferencia es ausencia de color por vértice: cada material del port tiene dispersión 0 frente a 11 761 colores de la piel en el original. Sin cambios de código, assets ni DFX; fidelidad visual pendiente de revisión del usuario)
+
+### S-27: auditoría de fidelidad visual del anfitrión `tuxgex2_` (2026-12-13, solo investigación)
+
+Detalle completo en
+[`docs/reports/scene/S27_HOST_ACTOR_VISUAL_FIDELITY_AUDIT.md`](docs/reports/scene/S27_HOST_ACTOR_VISUAL_FIDELITY_AUDIT.md).
+
+**Qué se hizo.** Auditoría de solo lectura del anfitrión de MAP7 con capturas
+reales: DX11 del fotograma 428 (960×540, cámara congelada en la muestra 429) y
+referencia original EU (1024×768). Se auditó por separado cabeza/hocico/cresta,
+ojos, smoking/camisa/corbata, manos, piernas, pies y cola, con un mapa
+subparte → región de pantalla de las 40 subpartes y 615 triángulos, y se midió el
+color por material en las dos capturas. No se ha modificado código, assets,
+`.DFX`/`.VFX`, geometría, iluminación, materiales, cámara, BSP ni cielo.
+
+**Defectos demostrados.**
+
+1. **El tinte de la camisa está mal escrito.** `GEX_ACTOR_HOST_TINT` vale
+   `0xFF636942`, cuyos bytes son `(0x63,0x69,0x42)` → `min(2c,255)` =
+   `(198,210,132)` (verde claro). El valor medido y documentado era
+   `(198,114,132)`, que exige `0xFF633942`. En la captura hay 336 px exactos
+   `(198,210,132)` en la camisa; el original da `(213,125,143)`. Es un defecto
+   de material de un byte, independiente de la luz.
+2. **No hay color por vértice.** El emisor repite un color plano a los tres
+   vértices (`actor_scene.c:761`). Medido: la piel del original tiene 11 761
+   colores distintos (sd de luminancia 21,9), el verde 4 391 (sd 27,4) y la
+   camisa 2 225 (sd 9,8); en el port cada material tiene **un solo color exacto,
+   sd 0**.
+3. **El brillo no está modulado.** Media de la piel: original `(151,81,22)`,
+   port `(224,186,30)`. Los factores necesarios `(0,67; 0,44; 0,73)` están todos
+   en `[0,1]`, así que la fórmula Q12 demostrada en S-22 los alcanza sin
+   constantes inventadas.
+4. **Escala 3/4 y pose de la escultura** (ya documentado en S-19): el actor del
+   port mide 105×232 px y va de frente; el original está en perfil 3/4. La
+   orientación no se puede atribuir sin conocer el fotograma de la captura
+   original; la escala sí está demostrada.
+5. **Orden por profundidad sin z-buffer de actores** (S-19 §3.5), sin cambios.
+
+**Hipótesis abiertas.** Los grupos azul `(0,104,154)` y púrpura `(78,0,136)`
+caen en zonas oscuras o verdes del original; ni la luz (que solo oscurece) ni el
+ambiente lo explican por sí solos, y sin traza no se puede leer `M`, `atm`,
+`fade` ni el estado del fotograma 428. Queda abierto, no se declara defecto.
+
+**Qué falta para el sombreado.** La fórmula y casi todos los parámetros están
+disponibles: el byte `+6` del vértice indexa la tabla estática `0x558800` (244
+normales unitarias Q12; `tuxgex2_` usa 166 índices, máximo 241), el ambiente del
+nivel es `(R,G,B) = (0,1760,1856)`, la matriz de color sale de `imagen+0x18..0x30`,
+la atmósfera del actor es `(36,6,8)` y el port ya construye la matriz del objeto y
+el generador de niebla. Falta exponer la normal en el contrato de `actor.c`,
+conectar la rama por vértice y el `fade` real (que exige traza).
+
+**Veredicto.** Auditoría cerrada. Sin cambios de porcentaje: MAP7 10/15 = 67 %,
+barra principal 10 % (1/10). La fidelidad visual del anfitrión **no** se declara
+aceptada: queda a la revisión del usuario sobre las capturas locales
+(`%TEMP%\s27\`).
 
 ### S-26: corrección del orden de canales del `payload` de los actores (2026-12-13, corrección de renderer)
 

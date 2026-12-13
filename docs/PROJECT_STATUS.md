@@ -2,7 +2,7 @@
 
 **Última revisión:** 2026-12-13  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-26 (corrección del orden de canales del `payload` de los actores: `actor_scene.c` decodifica ya `0x00BBGGRR` —`byte0 = R`—, conserva la división entre 2 y la tabla `min(2c,255)` de `geometry.c`; se añaden 545 comprobaciones de los siete grupos con límites y detección de inversión R/B, y la captura DX11 del fotograma 428 muestra manos y pies naranjas, cresta roja y hocico azul. Corrección técnica cerrada; aceptación visual pendiente de revisión del usuario), publicado en `dev/gex` sin tocar `main`. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. El último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7).
+**Último hito incorporado:** S-27 (auditoría de fidelidad visual del anfitrión `tuxgex2_` con capturas reales y comparativas por región: se demuestra que la camisa sale verde claro por una errata de un byte en el tinte —`0xFF636942` en lugar de `0xFF633942`— y que el resto de la diferencia es falta de color por vértice: cada material del port tiene dispersión 0 frente a 11 761 colores de la piel en el original; la escala 3/4 y el orden sin z-buffer siguen documentados, y lo que exige traza dinámica queda como hipótesis. Sesión solo de investigación: sin cambios de código, assets ni `.DFX`/`.VFX`), publicado en `dev/gex` sin tocar `main`. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. La fidelidad visual del anfitrión queda pendiente de revisión del usuario; el último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7).
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -146,7 +146,13 @@ Con eso, el color base deja de estar pendiente y el arreglo del canal se aplica
 en S-26: `actor_scene.c` decodifica `0x00BBGGRR`, conserva la división entre 2 y
 la tabla `min(2c,255)` una sola vez; las capturas DX11 del fotograma 428
 muestran los siete grupos en los colores del motor. La corrección técnica queda
-cerrada; la aceptación visual sigue pendiente de revisión del usuario. No cambia
+cerrada; la aceptación visual sigue pendiente de revisión del usuario. S-27
+audita la fidelidad visual con capturas reales y comparativas por región, y
+separa por fin las tres causas: la camisa verde claro es una **errata de un byte**
+en el tinte (`0xFF636942` en lugar de `0xFF633942`), el resto del color es la
+**falta de color por vértice** (dispersión 0 por material frente a 11 761 colores
+en la piel del original) y la escala 3/4 / el orden sin z-buffer son defectos
+aparte ya documentados. No cambia
 el recuento.
 
 ### Audio — 3/4

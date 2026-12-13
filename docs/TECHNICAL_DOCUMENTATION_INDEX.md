@@ -29,6 +29,7 @@ La raíz del repositorio está reservada para la presentación del proyecto y la
 - [S24 - Matriz del nodo del actor, descriptor de comandos y medición de la ruta de color: escritores `+0xE0`/`obj+0x24`, alfa `0x30` descartado y grupo `0x301FBAE1` acotado](reports/scene/S24_ACTOR_NODE_MATRIX_AND_RUNTIME_MEASUREMENT.md)
 - [S25 - Cargador y expansor de `tuxgex2_` y origen del color base efectivo: relocalización, `payload` intacto, orden `0x00BBGGRR` y grupo `0x301FBAE1` naranja](reports/scene/S25_MODEL_LOADER_EFFECTIVE_COLOR_TRACE.md)
 - [S26 - Corrección del orden de canales del `payload` de los actores: decodificación `0x00BBGGRR`, división entre 2 y tabla `min(2c,255)`, regresiones de los siete grupos y capturas DX11](reports/scene/S26_ACTOR_PAYLOAD_CHANNEL_ORDER_FIX.md)
+- [S27 - Auditoría de fidelidad visual del anfitrión `tuxgex2_`: errata del tinte de la camisa, ausencia de color por vértice, escala 3/4, mapa de subpartes y capturas por región](reports/scene/S27_HOST_ACTOR_VISUAL_FIDELITY_AUDIT.md)
 
 ### R4 — Renderer y estabilidad D3D11
 - [Auditoría final R4](reports/r4/R4_AUDITORIA_FINAL.md)

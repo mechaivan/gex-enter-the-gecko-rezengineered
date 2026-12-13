@@ -1,3 +1,51 @@
+## 2026-12-13 - 0.0.0 - S-27: auditoría de fidelidad visual del anfitrión `tuxgex2_` (solo investigación)
+
+**Objeto.** Determinar, con capturas reales y medición, por qué el anfitrión
+`tuxgex2_` de MAP7 no se parece al original en color y sombreado, separando
+defecto de iluminación, de material y geométrico. Sesión **solo de
+investigación**: no se modifica código, assets, `.DFX`/`.VFX`, geometría,
+iluminación, materiales, cámara, BSP ni cielo. Informe completo en
+`docs/reports/scene/S27_HOST_ACTOR_VISUAL_FIDELITY_AUDIT.md`.
+
+**Material.** Captura DX11 real del fotograma 428 (960×540, cámara congelada en
+la muestra 429) y referencia original EU (1024×768, Glide/nGlide, 16 bits con
+dithering). Comparativas de escena completa, actor, cabeza, smoking, cola y
+extremidades, más un mapa de las 40 subpartes y 615 triángulos del modelo sobre
+la misma cámara. Evidencias locales en `%TEMP%\s27\` (galería HTML y ZIP); no se
+publican.
+
+**Defectos demostrados.**
+
+1. **Tinte de la camisa mal escrito.** `GEX_ACTOR_HOST_TINT` vale `0xFF636942`,
+   cuyos bytes son `(0x63,0x69,0x42)` y tras `min(2c,255)` dan `(198,210,132)`
+   (verde claro). El valor medido era `(198,114,132)` (rosa), que exige
+   `0xFF633942`. La captura tiene 336 px exactos `(198,210,132)` en la camisa;
+   el original da `(213,125,143)`. Es un defecto de material de un byte.
+2. **No hay color por vértice.** El emisor repite un color plano a los tres
+   vértices (`actor_scene.c:761`). Medido: la piel del original tiene 11 761
+   colores distintos (sd de luminancia 21,9), el verde 4 391 (sd 27,4) y la
+   camisa 2 225 (sd 9,8); en el port cada material tiene un solo color exacto,
+   **sd 0**.
+3. **Brillo sin modular.** Media de la piel: original `(151,81,22)`, port
+   `(224,186,30)`. Los factores necesarios `(0,67; 0,44; 0,73)` están en `[0,1]`,
+   así que la fórmula Q12 de S-22 los alcanza sin constantes inventadas.
+4. **Escala 3/4 y pose de la escultura** (S-19): el actor del port mide
+   105×232 px y va de frente; el original está en perfil 3/4. La escala está
+   demostrada; la orientación no se puede atribuir sin conocer el fotograma de
+   la captura original.
+5. **Orden por profundidad sin z-buffer de actores** (S-19 §3.5), sin cambios.
+
+**Hipótesis abiertas.** Los grupos azul `(0,104,154)` y púrpura `(78,0,136)`
+caen en zonas oscuras o verdes del original; la luz solo oscurece, así que sin
+traza de `M`, `atm`, `fade` y del estado del fotograma 428 no se declara defecto.
+
+**Pruebas.** `port/build.ps1 test`: 214 195 comprobaciones en 24 bloques, **0
+fallos**; `test_actor_scene` 1 313, 0 fallos (idéntico a S-26). Sin cambios en
+`port/`, `assets/`, `.DFX` ni `.VFX`: el commit de la sesión es solo documental.
+Sin cambios de porcentaje: MAP7 10/15 = 67 %, barra principal 10 % (1/10). La
+fidelidad visual del anfitrión **no** se declara aceptada; queda a la revisión
+del usuario sobre las capturas locales.
+
 ## 2026-12-13 - 0.0.0 - S-26: corrección del orden de canales del `payload` de los actores
 
 **Objeto.** Aplicar en el port la conclusión de S-25: el color de un polígono
