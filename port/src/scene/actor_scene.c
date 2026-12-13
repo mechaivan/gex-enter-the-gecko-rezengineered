@@ -69,8 +69,13 @@ static const int32_t kTorchPosition[2][3] = {
 /* Tinte medido de los poligonos TEXTURADOS del anfitrion (S-19): la camisa
  * del .VFX es blanca y la referencia de PC la muestra rosa (198,114,132), o
  * sea (0.78, 0.45, 0.52) del color de la textura. `geometry.c` aplica
- * min(2*c,255) a todo vertice, por eso el valor va ya dividido entre 2. */
-#define GEX_ACTOR_HOST_TINT 0xFF636942u /* (0x63,0x39,0x42) x2 = (198,114,132) */
+ * min(2*c,255) a todo vertice, por eso el valor va ya dividido entre 2.
+ *
+ * S-28: la constante estaba mal transcrita. Se escribio `0xFF636942`, cuyos
+ * bytes son (0x63,0x69,0x42) y daban (198,210,132) (verde claro) al pasar la
+ * tabla. Los valores ya divididos entre 2 son 198/2=0x63, 114/2=0x39 y
+ * 132/2=0x42, asi que la constante correcta es `0xFF633942`. */
+#define GEX_ACTOR_HOST_TINT 0xFF633942u /* (0x63,0x39,0x42) x2 = (198,114,132) */
 #define GEX_ACTOR_NO_TINT   0xFFFFFFFFu
 
 /*

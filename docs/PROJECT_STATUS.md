@@ -2,7 +2,7 @@
 
 **Última revisión:** 2026-12-13  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-27 (auditoría de fidelidad visual del anfitrión `tuxgex2_` con capturas reales y comparativas por región: se demuestra que la camisa sale verde claro por una errata de un byte en el tinte —`0xFF636942` en lugar de `0xFF633942`— y que el resto de la diferencia es falta de color por vértice: cada material del port tiene dispersión 0 frente a 11 761 colores de la piel en el original; la escala 3/4 y el orden sin z-buffer siguen documentados, y lo que exige traza dinámica queda como hipótesis. Sesión solo de investigación: sin cambios de código, assets ni `.DFX`/`.VFX`), publicado en `dev/gex` sin tocar `main`. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. La fidelidad visual del anfitrión queda pendiente de revisión del usuario; el último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7).
+**Último hito incorporado:** S-28 (corrección D1 del tinte de la camisa del anfitrión: `GEX_ACTOR_HOST_TINT` pasa de `0xFF636942` a `0xFF633942` y la camisa sale `(198,114,132)` —rosa— en lugar de `(198,210,132)`; los 759 píxeles que cambian en la captura del fotograma 428 son exactamente la camisa, los siete colores planos conservan recuento y caja, y el tono queda a menos del 2 % del original. Código, 10 comprobaciones nuevas y suite en 0 fallos), publicado en `dev/gex` sin tocar `main`. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. D2/D3 (color por vértice) siguen pendientes y no se inician sin revisión del usuario; el último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7).
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -152,7 +152,12 @@ separa por fin las tres causas: la camisa verde claro es una **errata de un byte
 en el tinte (`0xFF636942` en lugar de `0xFF633942`), el resto del color es la
 **falta de color por vértice** (dispersión 0 por material frente a 11 761 colores
 en la piel del original) y la escala 3/4 / el orden sin z-buffer son defectos
-aparte ya documentados. No cambia
+aparte ya documentados. S-28 aplica la corrección de material: la constante pasa
+a `0xFF633942` y la camisa sale `(198,114,132)`, rosa, con 759 píxeles cambiados
+en la captura del fotograma 428 que son exactamente la camisa y con el tono a
+menos del 2 % del original; es el único cambio de la sesión, con 10
+comprobaciones nuevas y la suite en 0 fallos. D2/D3 (color por vértice) quedan
+para una sesión posterior. No cambia
 el recuento.
 
 ### Audio — 3/4

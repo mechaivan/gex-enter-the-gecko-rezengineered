@@ -246,6 +246,116 @@ static void check_host_color_pipeline(const gex_scene_level *scene)
     gex_geometry_free(&geom);
 }
 
+/* S-28: tinte de los poligonos TEXTURADOS del anfitrion.
+ *
+ * La constante `GEX_ACTOR_HOST_TINT` vale `0xFF633942`: bytes (0x63,0x39,0x42)
+ * que, una vez aplicada la tabla `min(2c,255)` de geometry.c, dan
+ * (198,114,132), el rosa medido en el original. El valor anterior
+ * `0xFF636942` (bytes 0x63,0x69,0x42) daba (198,210,132), verde claro.
+ *
+ * Comprueba cuatro cosas: los 109 texturados del anfitrion emiten el tinte
+ * nuevo en los tres vertices, el pipeline produce (198,114,132), el valor
+ * erroneo no aparece en ningun vertice y ningun triangulo de otro actor
+ * (lamparas, antorchas, OVNI) lleva el tinte. */
+static void check_host_tint(const gex_scene_level *scene)
+{
+    static const uint32_t kTint = 0xFF633942u; /* (99,57,66) ya dividido */
+    static const uint32_t kOldBad = 0xFFC6D284u; /* (198,210,132) erroneo */
+    static const uint32_t kNewGood = 0xFFC67284u; /* (198,114,132) medido */
+    const size_t base = scene->emit.count - scene->actor_triangles;
+    gex_emit_output host;
+    gex_geometry geom;
+    size_t i, textured = 0, tinted = 0, wrong = 0;
+    size_t old_hits = 0, good_hits = 0;
+    size_t others_textured = 0, others_tinted = 0, others_plain = 0;
+
+    memset(&host, 0, sizeof(host));
+    host.tris = scene->emit.tris + base;
+    host.count = 615u;
+    host.capacity = 615u;
+
+    for (i = 0; i < host.count; i++) {
+        const gex_emit_triangle *tri = &host.tris[i];
+        if (tri->texture == GEX_ACTOR_NO_TEXTURE) {
+            continue;
+        }
+        textured++;
+        if (tri->color[0] == kTint && tri->color[1] == kTint &&
+            tri->color[2] == kTint) {
+            tinted++;
+        } else {
+            wrong++;
+        }
+    }
+    printf("S-28 tinte: texturados=%u con_tinte=0x%08X=%u otros=%u\n",
+           (unsigned)textured, (unsigned)kTint, (unsigned)tinted,
+           (unsigned)wrong);
+    CHECK_EQ_U(textured, 109u);
+    CHECK_EQ_U(tinted, 109u);
+    CHECK_EQ_U(wrong, 0u);
+
+    /* Pipeline: el tinte nuevo aparece; el valor erroneo, nunca. */
+    CHECK(gex_geometry_build(&host, &geom) == GEX_GEOM_OK);
+    for (i = 0; i < geom.vertex_count; i++) {
+        if (geom.vertices[i].color == kNewGood) {
+            good_hits++;
+        }
+        if (geom.vertices[i].color == kOldBad) {
+            old_hits++;
+        }
+    }
+    printf("S-28 pipeline: vertices=0x%08X=%u vertices=0x%08X=%u\n",
+           (unsigned)kNewGood, (unsigned)good_hits,
+           (unsigned)kOldBad, (unsigned)old_hits);
+    CHECK(good_hits > 0u);
+    CHECK_EQ_U(old_hits, 0u);
+    gex_geometry_free(&geom);
+
+    /* Aislamiento: los texturados de los demas actores siguen sin tinte. */
+    for (i = base + 615u; i < base + scene->actor_triangles; i++) {
+        const gex_emit_triangle *tri = &scene->emit.tris[i];
+        int any;
+        if (tri->texture == GEX_ACTOR_NO_TEXTURE) {
+            continue;
+        }
+        others_textured++;
+        any = tri->color[0] == kTint || tri->color[1] == kTint ||
+              tri->color[2] == kTint;
+        if (any) {
+            others_tinted++;
+        } else if (tri->color[0] == 0xFFFFFFFFu &&
+                   tri->color[1] == 0xFFFFFFFFu &&
+                   tri->color[2] == 0xFFFFFFFFu) {
+            others_plain++;
+        }
+    }
+    printf("S-28 aislamiento: texturados_ajenos=%u con_tinte=%u sin_tinte=%u\n",
+           (unsigned)others_textured, (unsigned)others_tinted,
+           (unsigned)others_plain);
+    CHECK(others_textured > 0u);
+    CHECK_EQ_U(others_tinted, 0u);
+    CHECK_EQ_U(others_plain, others_textured);
+
+    /* Y fuera del bloque del anfitrion no aparece el tinte en NINGUN vertice,
+     * ni siquiera en los 1822 texturados del nivel. */
+    {
+        size_t hits = 0;
+        for (i = 0; i < scene->emit.count; i++) {
+            const gex_emit_triangle *tri = &scene->emit.tris[i];
+            if (i >= base && i < base + 615u) {
+                continue;
+            }
+            if (tri->color[0] == kTint || tri->color[1] == kTint ||
+                tri->color[2] == kTint) {
+                hits++;
+            }
+        }
+        printf("S-28 aislamiento global: triangulos_con_tinte_fuera=%u de %u\n",
+               (unsigned)hits, (unsigned)scene->emit.count);
+        CHECK_EQ_U(hits, 0u);
+    }
+}
+
 static void check_flipbook(gex_actor_scene *actors, uint32_t frame,
                            uint16_t first, uint16_t second)
 {
@@ -429,6 +539,9 @@ int main(void)
 
         /* S-26: los siete payloads del anfitrion, de la emision al vertice. */
         check_host_color_pipeline(&scene);
+
+        /* S-28: tinte de la camisa corregido y aislado al anfitrion. */
+        check_host_tint(&scene);
 
         /* S-19: la llama de cada antorcha. Los 76 triangulos de `tork____`
          * van tras el anfitrion y las farolas, dos instancias de 38; en cada

@@ -1,3 +1,46 @@
+## 2026-12-13 - 0.0.0 - S-28: corrección del tinte de la camisa del anfitrión (D1)
+
+**Objeto.** Cerrar D1, el defecto de material demostrado en S-27: la camisa del
+anfitrión `tuxgex2_` salía `(198,210,132)` (verde claro) cuando el original mide
+`(213,125,143)` (rosa). Solo D1: no se toca iluminación por vértice, normales,
+niebla, matrices, cámara, geometría, BSP, cielo ni el orden de dibujo. Informe
+completo en `docs/reports/scene/S28_HOST_ACTOR_SHIRT_TINT_FIX.md`.
+
+**Causa.** El canal verde decimal (`57 = 0x39`) se escribió como hexadecimal
+(`0x69`): `GEX_ACTOR_HOST_TINT` valía `0xFF636942` (bytes `0x63,0x69,0x42`) en
+lugar de `0xFF633942` (bytes `0x63,0x39,0x42`). Tras la tabla `min(2c,255)` de
+`geometry.c`, eso daba `G = 210` en vez de `114`.
+
+**Cambio.** `port/src/scene/actor_scene.c`: la constante pasa a `0xFF633942u` y
+el comentario explica la causa. No se modifica la decodificación del `payload`,
+no se añade ninguna compensación y no cambia ningún otro material. La constante
+solo se aplica al anfitrión (`actor_scene.c:603`) y solo a sus 109 polígonos
+texturados; farolas, antorchas y OVNI usan `GEX_ACTOR_NO_TINT`.
+
+**Pruebas.** Nueva regresión `check_host_tint()` en `port/tests/test_actor_scene.c`:
+los 109 texturados emiten `0xFF633942` y 0 otra cosa; el pipeline produce
+`0xFFC67284` = `(198,114,132)` y el valor erróneo `0xFFC6D284` no aparece; los
+634 texturados de los demás actores siguen sin tinte; ningún vértice fuera del
+anfitrión lleva el tinte entre los 3079 triángulos de la escena.
+`test_actor_scene` 1313 → **1323, 0 fallos**; suite completa **216 136
+comprobaciones, 0 fallos**.
+
+**Validación visual.** Captura DX11 a 960×540 con la cámara congelada en la
+muestra 429 y el fotograma 428 (mismas condiciones que S-27). Diferencia píxel a
+píxel entre la captura anterior y la corregida: **759 píxeles, todos con R y B
+intactos y el verde escalado por 114/210 (±1)**, en la caja `x[547..587]
+y[203..327]`; los siete colores planos y sus cajas son idénticos, así que cabeza,
+ojos, manos, piernas, pies, cola, chaqueta y demás actores no cambian. Frente al
+original, el tono queda a menos del 2 % en los cocientes de canal (G/B 0,864 vs
+0,874; R/G 1,737 vs 1,704) y la luminancia un 8 % por debajo, que es exactamente
+el término de luz que falta. La referencia original se recuperó de la comparativa
+de S-19 (el PNG de S-19 ya no estaba en `%TEMP%`) y se verificó idéntica.
+Capturas, galería y ZIP locales en `%TEMP%\s28\`; no se publican.
+
+**Estado.** D1 cerrado técnicamente; la fidelidad visual del anfitrión sigue
+pendiente de revisión del usuario y D2/D3 no se inician sin esa revisión. Sin
+cambios de porcentaje: MAP7 10/15 = 67 %, barra principal 10 % (1/10).
+
 ## 2026-12-13 - 0.0.0 - S-27: auditoría de fidelidad visual del anfitrión `tuxgex2_` (solo investigación)
 
 **Objeto.** Determinar, con capturas reales y medición, por qué el anfitrión

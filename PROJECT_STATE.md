@@ -8,7 +8,46 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-13 (S-27: auditoría de fidelidad visual del anfitrión `tuxgex2_` con capturas reales, comparativas por región y medición de color: se demuestra que la camisa sale verde claro por una errata de un byte en el tinte `GEX_ACTOR_HOST_TINT` —`0xFF636942` en lugar de `0xFF633942`— y que el resto de la diferencia es ausencia de color por vértice: cada material del port tiene dispersión 0 frente a 11 761 colores de la piel en el original. Sin cambios de código, assets ni DFX; fidelidad visual pendiente de revisión del usuario)
+**Last updated:** 2026-12-13 (S-28: se corrige el tinte de la camisa del anfitrión `tuxgex2_`: la constante pasa de `0xFF636942` a `0xFF633942`, con lo que la camisa sale `(198,114,132)` —rosa— en lugar de `(198,210,132)`; 759 píxeles cambian en la captura del fotograma 428 y todos son la camisa, con los siete colores planos y el resto de actores idénticos. D1 cerrado técnicamente; D2/D3 —color por vértice— siguen pendientes y no se inician sin revisión del usuario)
+
+### S-28: corrección del tinte de la camisa del anfitrión `tuxgex2_` (2026-12-13, corrección de renderer — D1)
+
+Detalle completo en
+[`docs/reports/scene/S28_HOST_ACTOR_SHIRT_TINT_FIX.md`](docs/reports/scene/S28_HOST_ACTOR_SHIRT_TINT_FIX.md).
+
+**Qué se hizo.** Se corrige el único defecto de material que S-27 dejó
+demostrado: `GEX_ACTOR_HOST_TINT` valía `0xFF636942` (bytes `0x63,0x69,0x42`) y
+producía `(198,210,132)`; el valor medido exige `0xFF633942` (bytes
+`0x63,0x39,0x42`), que produce `(198,114,132)`. El error fue escribir el canal
+verde decimal (`57 = 0x39`) como si fuera hexadecimal (`0x69`). No se toca la
+decodificación del `payload`, no se añade ninguna compensación y no cambia ningún
+otro material.
+
+**Usos comprobados.** La constante solo llega al anfitrión
+(`actor_scene.c:603`); farolas, antorchas y OVNI usan `GEX_ACTOR_NO_TINT`, y el
+tinte se aplica únicamente a los polígonos texturados.
+
+**Pruebas.** Nueva regresión `check_host_tint()`: 109 texturados con el tinte,
+0 con otro valor; pipeline `0xFFC67284` presente y `0xFFC6D284` ausente; 634
+texturados ajenos sin tinte; 0 triángulos con el tinte fuera del anfitrión entre
+los 3079 de la escena. `test_actor_scene` 1313 → **1323, 0 fallos**; suite
+completa **216 136 comprobaciones, 0 fallos**.
+
+**Validación visual.** Captura DX11 a 960×540 con la cámara congelada en la
+muestra 429 y el fotograma 428, igual que S-27. Diferencia píxel a píxel: **759
+píxeles, todos con R y B intactos y el verde scaled por 114/210 (±1)**, en la caja
+`x[547..587] y[203..327]` (camisa). Los siete colores planos conservan recuento y
+caja exactos. Tono de la camisa frente al original: G/B 0,864 vs 0,874 (Δ 1,2 %),
+R/G 1,737 vs 1,704 (Δ 1,9 %); la luminancia queda un 8 % por debajo, que es el
+término de luz que falta (D2/D3). La referencia original se recuperó de la
+comparativa de S-19 tras la limpieza de `%TEMP%` y se verificó idéntica
+(componente rosa: 2730 px, `x[627..666] y[320..402]`, media `(213,125,143)`).
+
+**Veredicto.** D1 cerrado técnicamente. Sin cambios de porcentaje: MAP7 10/15 =
+67 %, barra principal 10 % (1/10). Siguen pendientes D2/D3 (color por vértice),
+D4 (escala 3/4 y pose), D5 (z-buffer de actores) y D6 (grupos azul/púrpura). La
+fidelidad visual del anfitrión **no** se declara aceptada: queda a la revisión del
+usuario sobre `%TEMP%\s28\`.
 
 ### S-27: auditoría de fidelidad visual del anfitrión `tuxgex2_` (2026-12-13, solo investigación)
 

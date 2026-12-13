@@ -30,6 +30,7 @@ La raíz del repositorio está reservada para la presentación del proyecto y la
 - [S25 - Cargador y expansor de `tuxgex2_` y origen del color base efectivo: relocalización, `payload` intacto, orden `0x00BBGGRR` y grupo `0x301FBAE1` naranja](reports/scene/S25_MODEL_LOADER_EFFECTIVE_COLOR_TRACE.md)
 - [S26 - Corrección del orden de canales del `payload` de los actores: decodificación `0x00BBGGRR`, división entre 2 y tabla `min(2c,255)`, regresiones de los siete grupos y capturas DX11](reports/scene/S26_ACTOR_PAYLOAD_CHANNEL_ORDER_FIX.md)
 - [S27 - Auditoría de fidelidad visual del anfitrión `tuxgex2_`: errata del tinte de la camisa, ausencia de color por vértice, escala 3/4, mapa de subpartes y capturas por región](reports/scene/S27_HOST_ACTOR_VISUAL_FIDELITY_AUDIT.md)
+- [S28 - Corrección D1 del tinte de la camisa del anfitrión: constante `0xFF633942`, color `(198,114,132)`, 759 píxeles aislados y comparativa con el original](reports/scene/S28_HOST_ACTOR_SHIRT_TINT_FIX.md)
 
 ### R4 — Renderer y estabilidad D3D11
 - [Auditoría final R4](reports/r4/R4_AUDITORIA_FINAL.md)

@@ -79,10 +79,10 @@
 
   <rect x="52" y="800" width="936" height="116" rx="13" fill="#111827" stroke="#334155"/>
   <text x="76" y="834" fill="#86efac" font-size="13" font-weight="700" letter-spacing="1.5">LATEST TECHNICAL MILESTONE</text>
-  <text x="76" y="863" fill="#f8fafc" font-size="17" font-weight="700">S-22 · MAP7 per-vertex lighting formula reconstructed</text>
-  <text x="76" y="888" fill="#cbd5e1" font-size="13">Q12 lighting · 244 normal vectors · expanded-polygon constructor still unresolved</text>
-  <text x="52" y="956" fill="#94a3b8" font-size="12">UPDATED 2026-12-09 · CRITERIA AND MILESTONES: docs/PROJECT_STATUS.md</text>
+  <text x="76" y="863" fill="#f8fafc" font-size="17" font-weight="700">S-28 · Host shirt tint corrected (D1): (198,114,132) pink, 759 px isolated</text>
+  <text x="76" y="888" fill="#cbd5e1" font-size="13">S-27 audited the host's visual fidelity · per-vertex lighting (D2/D3) still pending</text>
+  <text x="52" y="956" fill="#94a3b8" font-size="12">UPDATED 2026-12-13 · CRITERIA AND MILESTONES: docs/PROJECT_STATUS.md</text>
   <text x="988" y="956" fill="#94a3b8" font-size="12" text-anchor="end">10% = 1 OF 10 MILESTONES CLOSED</text>
   <text x="52" y="984" fill="#64748b" font-size="11">Partial milestones do not count. Research ≠ implementation ≠ validation. This is not a time estimate.</text>
-  <desc>Project dashboard current as of 2026-12-09. Technical documentation is organized in docs/reports and docs/audits; see docs/TECHNICAL_DOCUMENTATION_INDEX.md.</desc>
+  <desc>Project dashboard current as of 2026-12-13. Technical documentation is organized in docs/reports and docs/audits; see docs/TECHNICAL_DOCUMENTATION_INDEX.md.</desc>
 </svg>
