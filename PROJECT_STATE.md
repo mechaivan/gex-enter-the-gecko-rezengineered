@@ -8,7 +8,44 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-13 (S-28: se corrige el tinte de la camisa del anfitrión `tuxgex2_`: la constante pasa de `0xFF636942` a `0xFF633942`, con lo que la camisa sale `(198,114,132)` —rosa— en lugar de `(198,210,132)`; 759 píxeles cambian en la captura del fotograma 428 y todos son la camisa, con los siete colores planos y el resto de actores idénticos. D1 cerrado técnicamente; D2/D3 —color por vértice— siguen pendientes y no se inician sin revisión del usuario)
+**Last updated:** 2026-12-14 (S-29: investigación de solo lectura que reconstruye la ruta completa de iluminación por vértice del anfitrión `tuxgex2_`: fórmula Q12 de `0x46AA14`, tabla de normales `0x558800`, luces del nivel en `imagen+0x748` —8 registros de 64 B—, ambiente real `(1856,1760,0)`, atmósfera `(20,20,90)`, `fade` nulo a la profundidad del actor y tabla `min(2c,255)` que el original NO aplica al actor. Veredicto B: falta el valor dinámico de las luces/matriz del fotograma 428 (`nodo+0x4F`), no obtenible sin traza; no se implementa nada y D2/D3 siguen abiertos. Sin cambios de porcentaje)
+
+### S-29: traza completa de la iluminación por vértice del anfitrión `tuxgex2_` (2026-12-14, solo investigación)
+
+Detalle completo en
+[`docs/reports/scene/S29_VERTEX_LIGHTING_TRACE.md`](docs/reports/scene/S29_VERTEX_LIGHTING_TRACE.md).
+
+**Qué se hizo.** Investigación de solo lectura, sin tocar código, tests,
+assets, `.DFX`/`.VFX`, cámara, geometría, BSP, cielo ni orden de dibujo. Se
+reconstruyó instrucción a instrucción la ruta de iluminación por vértice del
+anfitrión de MAP7 y se contrastó con el port sin modificarlo.
+
+**Ruta demostrada.** `0x46AA14`: `d_k = max(0,(L_k·n)>>12)`;
+`i_c = min(0x1000, amb_c + (Σ M[c][k]*d_k)>>12)`; `c_c = (base_c*i_c)>>12`;
+`c_c += ((atm_c-c_c)*fade)>>12`. La normal es la cruda del vértice
+(`0x646820`, byte `+6`), no la de mundo de `0x46999C`, que solo elige la luz
+del objeto. Las luces (`0x646860/66/6C`) y la matriz de color
+(`0x646880..0x646890`) se copian en `FUN_0046056C` de un registro de 64 B y las
+luces se rotan con `0x4698B0` antes de guardarse.
+
+**Hallazgos.** La tabla de luces del nivel está en `imagen+0x748` (8 registros
+de 64 B); las listas `+0x694`/`+0x70C` no son luces. El ambiente real es
+`(1856,1760,0)` —no `(0,1760,1856)`— y la atmósfera `(20,20,90)` —no
+`(36,6,8)`—. El anfitrión no está en la tabla de objetos: su índice
+`nodo+0x4F` nace en 0 y solo lo cambian la carga de un registro de nivel o las
+luces dinámicas por proximidad (`0x4B87xx`). El `fade` del actor es 0 (`z≈650`,
+raíz en 6302,8): no recibe niebla. Y el 86,1 % de los 24 344 píxeles de piel
+medidos tienen R < 202, el mínimo que impondría `min(2c,255)` con el ambiente:
+**el actor no pasa por la tabla `0x555158`**, mientras el port la aplica a todo
+y pinta `2*(payload//2)`, ~1,38× más claro que el original (`payload*i/4096`,
+`i≈0,72`).
+
+**Veredicto.** B: ruta demostrada, pero falta el parámetro dinámico concreto
+(índice `nodo+0x4F` y, con él, `L0..L2` y `M` del fotograma 428). Cómo
+obtenerlo: leer `0x646860`/`0x646880` en ese fotograma con el ejecutable
+original en marcha; este host no tiene traza dinámica. No se implementa nada y
+D2/D3 no se declaran resueltos. Sin cambios de porcentaje: MAP7 10/15 = 67 %,
+barra principal 10 % (1/10).
 
 ### S-28: corrección del tinte de la camisa del anfitrión `tuxgex2_` (2026-12-13, corrección de renderer — D1)
 

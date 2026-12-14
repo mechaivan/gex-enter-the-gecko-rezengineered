@@ -1,3 +1,49 @@
+## 2026-12-14 - 0.0.0 - S-29: traza completa de la iluminación por vértice del anfitrión (solo investigación)
+
+**Objeto.** Reconstruir, sin tocar código, la ruta exacta de iluminación por
+vértice del anfitrión `tuxgex2_` de MAP7 para preparar la implementación fiel de
+D2/D3. Sesión **solo de investigación**: no se modifica código, tests, assets,
+`.DFX`/`.VFX`, cámara, geometría, BSP, cielo ni orden de dibujo; no se toca D1,
+D4, D5 ni D6. Informe completo en
+`docs/reports/scene/S29_VERTEX_LIGHTING_TRACE.md`.
+
+**Ruta demostrada.** `FUN_0046AA14` calcula
+`d_k = max(0,(L_k·n)>>12)`, `i_c = min(0x1000, amb_c + (Σ M[c][k]*d_k)>>12)`,
+`c_c = (base_c*i_c)>>12` y después mezcla la atmósfera con `fade`
+(`0x646854`). La normal es la cruda del vértice (`0x646820`, byte `+6` de la
+tabla de 12 B), no la de mundo de `0x46999C`, que solo sirve para elegir la luz
+del objeto. Las luces del objeto (`0x646860/66/6C`) y la matriz de color
+(`0x646880..0x646890`) se copian de un registro de 64 B en `FUN_0046056C`; las
+luces se rotan con `0x4698B0` antes de guardarse.
+
+**Hallazgos nuevos.** La tabla de luces del nivel está en `imagen+0x748`
+(8 registros de 64 B, luces Q12 unitarias y matriz de color por filas); las
+listas `+0x694` y `+0x70C` no son luces (resultado negativo). El ambiente real
+es `(1856,1760,0)` (no `(0,1760,1856)`) y la atmósfera `(20,20,90)` (no
+`(36,6,8)`). El anfitrión no está en la tabla de objetos del nivel: su índice de
+luz (`nodo+0x4F`) nace en 0 en el constructor y solo lo pueden cambiar la carga
+de un registro de nivel o el sistema de luces dinámicas por proximidad
+(`0x4B87xx`), así que su valor en el fotograma 428 es un **parámetro dinámico no
+determinable estáticamente**. El `fade` del actor es 0 (`z≈650`, raíz en
+6302,8), por lo que no recibe niebla.
+
+**Consecuencia para D2/D3.** La luz solo oscurece (`i ≤ 0x1000`): no puede
+explicar el residuo de la camisa (el original es más claro que el port). Además,
+el 86,1 % de los 24 344 píxeles de piel medidos en el original tienen R < 202,
+el mínimo que impondría la tabla `min(2c,255)` con el ambiente: **el actor no
+pasa por la tabla `0x555158`**, mientras el port la aplica a todos los vértices.
+El port pinta `2*(payload//2)` y el original `payload*i/4096` con `i≈0,72`: el
+port es ~1,38× más claro en las partes planas. Esa es la diferencia que D2 debe
+corregir, no un problema de luz.
+
+**Veredicto.** B: la ruta está demostrada instrucción a instrucción, pero falta
+el valor dinámico concreto (índice `nodo+0x4F` y, con él, `L0..L2` y `M` del
+fotograma 428). Cómo obtenerlo: lectura de `0x646860`/`0x646880` en el
+fotograma 428 con el ejecutable original en marcha. En este host no hay traza
+dinámica (`rea` sin Hopper/Ghidra/IDA, `ERR_REA_WINDOWS_NATIVE`), así que D2/D3
+no se declaran resueltos y no se implementa nada. Sin cambios de porcentaje:
+MAP7 10/15 = 67 %, barra principal 10 % (1/10).
+
 ## 2026-12-13 - 0.0.0 - S-28: corrección del tinte de la camisa del anfitrión (D1)
 
 **Objeto.** Cerrar D1, el defecto de material demostrado en S-27: la camisa del

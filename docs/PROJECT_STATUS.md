@@ -1,8 +1,8 @@
 # Panel de progreso — metodología y datos
 
-**Última revisión:** 2026-12-13  
+**Última revisión:** 2026-12-14  
 **Rama de referencia:** `dev/gex`  
-**Último hito incorporado:** S-28 (corrección D1 del tinte de la camisa del anfitrión: `GEX_ACTOR_HOST_TINT` pasa de `0xFF636942` a `0xFF633942` y la camisa sale `(198,114,132)` —rosa— en lugar de `(198,210,132)`; los 759 píxeles que cambian en la captura del fotograma 428 son exactamente la camisa, los siete colores planos conservan recuento y caja, y el tono queda a menos del 2 % del original. Código, 10 comprobaciones nuevas y suite en 0 fallos), publicado en `dev/gex` sin tocar `main`. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. D2/D3 (color por vértice) siguen pendientes y no se inician sin revisión del usuario; el último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7).
+**Último hito incorporado:** S-28 (corrección D1 del tinte de la camisa del anfitrión: `GEX_ACTOR_HOST_TINT` pasa de `0xFF636942` a `0xFF633942` y la camisa sale `(198,114,132)` —rosa— en lugar de `(198,210,132)`; los 759 píxeles que cambian en la captura del fotograma 428 son exactamente la camisa, los siete colores planos conservan recuento y caja, y el tono queda a menos del 2 % del original. Código, 10 comprobaciones nuevas y suite en 0 fallos), publicado en `dev/gex` sin tocar `main`. S-29 publica la investigación, de solo lectura, de la iluminación por vértice del anfitrión: fórmula Q12, normales `0x558800`, luces del nivel en `+0x748`, ambiente `(1856,1760,0)`, atmósfera `(20,20,90)`, `fade` nulo en el fotograma 428 y prueba de que el original no aplica la tabla `min(2c,255)` al actor; veredicto B por falta del valor dinámico de las luces/matriz del fotograma. Sin cambios de porcentaje: MAP7 sigue en 10/15 = 67 % y la barra principal en 10 % = 1/10. D2/D3 (color por vértice) siguen pendientes y no se inician sin revisión del usuario; el último hito de producto sigue siendo S-19 (fidelidad visual de los actores de MAP7).
 
 Este documento es la fuente de verdad del panel [`PROJECT_STATUS.svg`](PROJECT_STATUS.svg). Los informes técnicos y auditorías se organizan por línea de trabajo en el [índice de documentación técnica](TECHNICAL_DOCUMENTATION_INDEX.md). Los porcentajes por subsistema describen **listas de entregables delimitadas**; la barra principal mide hitos completos hacia una primera build jugable DX11. Ninguna cifra representa tiempo invertido ni una predicción de fechas.
 
@@ -156,8 +156,14 @@ aparte ya documentados. S-28 aplica la corrección de material: la constante pas
 a `0xFF633942` y la camisa sale `(198,114,132)`, rosa, con 759 píxeles cambiados
 en la captura del fotograma 428 que son exactamente la camisa y con el tono a
 menos del 2 % del original; es el único cambio de la sesión, con 10
-comprobaciones nuevas y la suite en 0 fallos. D2/D3 (color por vértice) quedan
-para una sesión posterior. No cambia
+comprobaciones nuevas y la suite en 0 fallos. S-29 cierra la investigación de la
+iluminación por vértice del anfitrión: fórmula Q12, normales `0x558800`, luces
+del nivel en `imagen+0x748`, ambiente `(1856,1760,0)`, atmósfera `(20,20,90)` y
+`fade` nulo en el fotograma 428; además demuestra que el original **no** aplica
+la tabla `min(2c,255)` al actor, mientras el port la aplica a todo y pinta
+`2*(payload//2)`, ~1,38× más claro en las partes planas. Veredicto B: falta el
+valor dinámico de las luces y la matriz (índice `nodo+0x4F`), así que D2/D3
+siguen pendientes y no se implementa nada. No cambia
 el recuento.
 
 ### Audio — 3/4
