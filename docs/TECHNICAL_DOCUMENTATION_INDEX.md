@@ -32,6 +32,7 @@ La raíz del repositorio está reservada para la presentación del proyecto y la
 - [S27 - Auditoría de fidelidad visual del anfitrión `tuxgex2_`: errata del tinte de la camisa, ausencia de color por vértice, escala 3/4, mapa de subpartes y capturas por región](reports/scene/S27_HOST_ACTOR_VISUAL_FIDELITY_AUDIT.md)
 - [S28 - Corrección D1 del tinte de la camisa del anfitrión: constante `0xFF633942`, color `(198,114,132)`, 759 píxeles aislados y comparativa con el original](reports/scene/S28_HOST_ACTOR_SHIRT_TINT_FIX.md)
 - [S29 - Traza completa de la iluminación por vértice del anfitrión `tuxgex2_`: fórmula Q12, tabla `0x558800`, luces del nivel en `+0x748`, ambiente `(1856,1760,0)`, atmósfera `(20,20,90)`, `fade` nulo en el fotograma 428, tabla `0x555158` no aplicada al actor y veredicto B](reports/scene/S29_VERTEX_LIGHTING_TRACE.md)
+- [S30 - Captura dinámica de la iluminación del anfitrión `tuxgex2_`: luces y matriz reales en ejecución, atmósfera del paso de actores `(8,6,36)`, ambiente `(80,80,80)`, verificación de la fórmula al 100 % y veredicto A](reports/scene/S30_RUNTIME_LIGHTING_CAPTURE.md)
 
 ### R4 — Renderer y estabilidad D3D11
 - [Auditoría final R4](reports/r4/R4_AUDITORIA_FINAL.md)

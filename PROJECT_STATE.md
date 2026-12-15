@@ -8,7 +8,53 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-14 (S-29: investigación de solo lectura que reconstruye la ruta completa de iluminación por vértice del anfitrión `tuxgex2_`: fórmula Q12 de `0x46AA14`, tabla de normales `0x558800`, luces del nivel en `imagen+0x748` —8 registros de 64 B—, ambiente real `(1856,1760,0)`, atmósfera `(20,20,90)`, `fade` nulo a la profundidad del actor y tabla `min(2c,255)` que el original NO aplica al actor. Veredicto B: falta el valor dinámico de las luces/matriz del fotograma 428 (`nodo+0x4F`), no obtenible sin traza; no se implementa nada y D2/D3 siguen abiertos. Sin cambios de porcentaje)
+**Last updated:** 2026-12-15 (S-30: captura **dinámica** de la iluminación del anfitrión `tuxgex2_` con el original en marcha. En la misma sesión se traza el nodo `(2850,175,22)` en `0x45FAE0` y el sombreado por triángulo `0x46ACD0`, y se leen los valores reales: `L=(-2263,3029,1570,-1567,-3449,-1555,1472,-2718,2913)`, `M=(4096,1381,4080,2377,1108,1968,1525,2746,688)`, ambiente `(80,80,80)`, atmósfera `(8,6,36)`, `fade=0`. La fórmula de S-29 reproduce el 100 % de la salida del motor (506 844/506 844 sombreados; 89 379/89 379 con color base ≠ 0). Correcciones: el ambiente real es `(80,80,80)` (no `(1856,1760,0)`) y el actor usa `imagen+0x48 = (8,6,36)` (no `(20,20,90)`, que es el paso de nivel). Piel capturada: media `(127,62,10)`, 73,0 % con R<202, vértice `(163,85,21)` frente a `(162,86,22)` medido. Veredicto A. No se implementa D2/D3. Sin cambios de porcentaje)
+
+### S-30: captura dinámica de la iluminación del anfitrión `tuxgex2_` (2026-12-15, solo investigación)
+
+Detalle completo en
+[`docs/reports/scene/S30_RUNTIME_LIGHTING_CAPTURE.md`](docs/reports/scene/S30_RUNTIME_LIGHTING_CAPTURE.md).
+
+**Qué se hizo.** Investigación de captura en ejecución, sin tocar el
+ejecutable, el renderer ni el port. Se usó `tools/frame-trace/tracer.exe`
+(breakpoints de hardware, solo `ReadProcessMemory`) sobre el ejecutable EU
+(MD5 `692B12825003417CC4A5A9D4DB13EEBE`) en la copia de trabajo
+`C:\GEX_REZ\SMOKE_H4A`.
+
+**Captura.** En una misma sesión se para en `0x45FAE0` (el nodo del anfitrión,
+posición `(2850,175,22)`, índice `+0x4F = 0`) y en `0x46ACD0` (sombreado por
+triángulo). La luz propia del nodo, leída ya escrita, es:
+
+```
+L = (-2263, 3029, 1570, -1567, -3449, -1555, 1472, -2718, 2913)
+M = ( 4096, 1381, 4080,  2377,  1108,  1968,  1525,  2746,   688)
+amb = (80,80,80)   atm = (8,6,36)   fade = 0
+```
+
+La piel (`0x301FBAE1`) recibe **exactamente** ese juego de luces, y el nodo
+inmediatamente anterior a cada sombreado es el del anfitrión: la cadena completa
+se cierra en una sola sesión.
+
+**Verificación.** Con esos valores, la fórmula de S-29 acierta **506 844 de
+506 844** sombreados de vértice (**89 379 de 89 379** con color base distinto
+de cero) en 764 fotogramas de otra sesión. Se confirma el contrato de
+`0x46ACD0`: un color por triángulo y tres normales (`0x646820/828/830`) que
+producen tres colores (`0x6474C4`, `0x6474C0`, `0x6474C8`).
+
+**Correcciones a S-29.** El ambiente real es `(80,80,80)`: `FUN_00460678` lee
+`*(arg0+4)` y en ejecución esa estructura contiene `0A 0A 0A`, no `E8 DD 00`.
+La atmósfera del actor es `(8,6,36)` (`imagen+0x48`, copiada en `0x43DE0C`
+antes de `0x471E5F`), no `(20,20,90)` (`imagen+0x40`, restaurada en `0x43DE4A`
+para el paso de nivel). El `fade` en el sombreado es `0`.
+
+**Colores.** 6 231 vértices de piel: media `(127,62,10)`, 73,0 % con R < 202 y
+un vértice `(163,85,21)`, a 3 unidades de `(162,86,22)` medido en S-27. Con el
+ambiente estático de S-29 nada podría bajar de `(101,79,0)` (luminancia 76,6),
+pero S-27 mide p10 = 69: el valor estático queda refutado.
+
+**Veredicto.** A. No se implementa el sombreado y D2/D3 no se declaran
+resueltos. Sin cambios de porcentaje: MAP7 10/15 = 67 %, barra principal 10 %
+(1/10).
 
 ### S-29: traza completa de la iluminación por vértice del anfitrión `tuxgex2_` (2026-12-14, solo investigación)
 

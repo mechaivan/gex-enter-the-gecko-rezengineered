@@ -1,3 +1,47 @@
+## 2026-12-15 - 0.0.0 - S-30: captura dinámica de la iluminación del anfitrión (solo investigación)
+
+**Objeto.** Cerrar el dato que S-29 dejó abierto: el valor **dinámico** de las
+luces y la matriz de color con los que el motor original sombrea al anfitrión
+`tuxgex2_` de MAP7. Sesión **solo de investigación**: no se modifica el
+ejecutable, ni el renderer, ni `actor_scene.c`, ni `actor.c`, ni `geometry.c`,
+ni el tinte de S-28; no se implementa el sombreado. Informe completo en
+`docs/reports/scene/S30_RUNTIME_LIGHTING_CAPTURE.md`.
+
+**Captura.** Con `tools/frame-trace/tracer.exe` (breakpoints de hardware, solo
+lectura) y el ejecutable EU (`692B12825003417CC4A5A9D4DB13EEBE`) en la copia de
+trabajo `C:\GEX_REZ\SMOKE_H4A`, se trazaron en la misma sesión el nodo del
+anfitrión (`0x45FAE0`, posición `(2850,175,22)`, índice `+0x4F = 0`) y el
+sombreado por triángulo (`0x46ACD0`). Valores reales:
+
+```
+L = (-2263, 3029, 1570, -1567, -3449, -1555, 1472, -2718, 2913)
+M = ( 4096, 1381, 4080,  2377,  1108,  1968,  1525,  2746,   688)
+amb = (80,80,80)   atm = (8,6,36)   fade = 0
+```
+
+**Verificación.** La fórmula de S-29, alimentada con esos valores, reproduce la
+salida del motor en **506 844 de 506 844** sombreados de vértice (**89 379 de
+89 379** con color base distinto de cero), en 764 fotogramas de una sesión
+independiente. Se confirma además el mapeo de `0x46ACD0`: color base único y tres
+salidas (`0x6474C4`←normal `0x646820`, `0x6474C0`←`0x646828`,
+`0x6474C8`←`0x646830`).
+
+**Correcciones a S-29.** El ambiente real es `(80,80,80)`: `FUN_00460678` lee
+`*(arg0+4)`, no `imagen+0x00`, y en ejecución esa estructura contiene `0A 0A 0A`
+(no `E8 DD 00`). La atmósfera que ve el actor es `(8,6,36)` (`imagen+0x48`, que
+`0x43DE0C` copia antes del paso de actores), no la del nivel `(20,20,90)`
+(`imagen+0x40`, restaurada en `0x43DE4A`). El `fade` es `0` en el sombreado.
+
+**Colores.** Los 6 231 vértices de piel capturados dan media `(127,62,10)`,
+73,0 % con R < 202 y un vértice `(163,85,21)`, a 3 unidades de la medida de
+S-27 `(162,86,22)`. Con el ambiente estático de S-29 ningún vértice podría bajar
+de `(101,79,0)` (luminancia 76,6), pero S-27 mide p10 = 69: el valor estático
+queda refutado por los píxeles.
+
+**Veredicto.** A: la captura dinámica es real y reproducible. D2/D3 no se
+implementan en esta sesión. Sin cambios de porcentaje: MAP7 10/15 = 67 %, barra
+principal 10 % (1/10).
+
 ## 2026-12-14 - 0.0.0 - S-29: traza completa de la iluminación por vértice del anfitrión (solo investigación)
 
 **Objeto.** Reconstruir, sin tocar código, la ruta exacta de iluminación por
