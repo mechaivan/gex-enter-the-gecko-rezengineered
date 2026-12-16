@@ -1,3 +1,64 @@
+## 2026-12-16 - 0.0.0 - S-31: implementación D2/D3 — iluminación Q12 y color por vértice del anfitrión
+
+**Objeto.** Implementar en el port la iluminación Q12 por vértice y el color por
+vértice del anfitrión `tuxgex2_` de MAP7 (D2/D3), usando el contrato de S-29
+confirmado al 100 % por S-30. Solo se modifica la ruta del anfitrión; D1
+(`GEX_ACTOR_HOST_TINT = 0xFF633942`), texturas 463/465, geometría, pivotes,
+pose y orden de dibujo no cambian; D4/D5/D6 y los actores ajenos quedan
+intactos. Informe completo en
+`docs/reports/scene/S31_VERTEX_LIGHTING_IMPLEMENTATION.md`.
+
+**Núcleo nuevo.** `gex/actor_light.h`, `actor_light_gex.h` (tabla generada de
+`0x558800`, 244 normales Q12, FNV-1a `0x67AED074`) y `actor_light.c`:
+`d_k = max(0, sar12(L_k·n))`, `i_c = min(0x1000, amb_c + sar12(Σ M[c][k]·d_k))`,
+`lit_c = sar12(base_c·i_c)` y mezcla de atmósfera por `fade`, todo entero.
+La normal es el byte `+6` del vértice de 12 B; las luces (`L`) y la matriz (`M`)
+se reconstruyen de `imagen+0x748` (registro 0), con la traspuesta de la matriz
+de la pose 0 y la rama de luz adjunta (`node+0xA0 != 0`; `L2 = sar12(dir*escala)`,
+tercera columna de `M = color<<4`; sin luz adjunta quedan del registro).
+Ambiente `(80,80,80)` desde `imagen+0x73C`; atmósfera del paso de actores
+`imagen+0x48` = `(8,6,36)`; `fade = 0`. Sin luz válida no se inventan datos: el
+anfitrión conserva la ruta antigua.
+
+**Color base y bypass.** Planos: `payload` crudo `0x00BBGGRR` sin dividir
+(piel `(225,186,31)`). Texturados: tinte S-28 deshecho ×2 →
+`(198,114,132)`, con la base real `[UV+0xC] = 0x808080` leída y validada en
+`gex_actor_read_uv_base` pero sin sustituir la base visible (limitación
+declarada; camisa original `(213,125,143)`). Tres colores independientes por
+triángulo; nuevo flag `GEX_EMIT_F_VERTEX_LIT 0x20u` hace que `geometry.c` copie
+`tri->color[corner]` (alfa incluido) sin `color_to_vertex`/`min(2c,255)`.
+
+**Integración.** `actor.h`/`actor.c` (`gex_actor_vertex_normal`,
+`gex_actor_read_uv_base`), `emit.h`, `geometry.c`, `actor_scene.c`
+(`actor_poly.normal/base`, `host_light`, bases plana/tinte, `emit_mesh` con
+`light`, solo el anfitrión recibe `&scene->host_light`), `build.ps1` y pruebas
+(`test_actor_light.c` nuevo; `test_actor.c`, `test_actor_scene.c`,
+`test_geometry.c` ampliados).
+
+**Pruebas y resultado.** `port/build.ps1 test`: **31 bloques, 219 150
+comprobaciones, 0 fallos** (`test_actor_light` 1 577; `test_actor_scene` 2 676;
+`test_geometry` 7 057; `test_actor` 123). Evidencia: 244 normales válidas y 166
+índices distintos del anfitrión (334 vértices, máximo 241); 8 casos de fórmula
+y tres colores independientes; 615 triángulos del anfitrión con 3 colores
+distintos y 0 discrepancias; tinte S-28 109/109; bypass efectivo en 590
+vértices; aislamiento de 642 triángulos ajenos sin flag ni tinte.
+
+**Validación visual y límites.** Capturas DX11 reales del port en 960×540
+(fotograma 428 y 429 con la cámara congelada en la muestra 429) frente a la
+referencia original 1024×768; galería HTML, ZIP, lado a lado, recortes por
+región, mapa de diferencias y muestras RGB locales en `%TEMP%\s31\` (no
+publicados). S-31 vs S-28: 10 745 px cambiados solo en el anfitrión
+(`x[516..620] y[197..428]`, 0 fuera); 429 vs 428: 642 px solo en
+llamas/antorchas. El anfitrión del port queda más oscuro que el original; la
+fidelidad visual **no se declara aceptada** hasta revisión del usuario.
+Persisten D4 (pose/escala), D5, D6, encuadre/menú y la base texturada S-28
+frente a `0x808080`; la luz adjunta es el estado capturado del fotograma 428
+(escritores `0x4614FC`/`0x461833` no reimplementados) y no se aplica `0x46D75F`.
+
+**Porcentajes.** Sin cambios: MAP7 10/15 = 67 %, barra principal 10 % (1/10),
+fundamentos 100 % (7/7), audio 75 % (3/4), entrada 33 % (1/3), jugabilidad 0/6,
+modernización 0/26. Publicado en `dev/gex`, sin tocar `main`.
+
 ## 2026-12-15 - 0.0.0 - S-30: captura dinámica de la iluminación del anfitrión (solo investigación)
 
 **Objeto.** Cerrar el dato que S-29 dejó abierto: el valor **dinámico** de las

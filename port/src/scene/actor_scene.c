@@ -8,6 +8,7 @@
 #include "gex/actor_scene.h"
 
 #include "gex/actor.h"
+#include "gex/actor_light.h"
 #include "gex/flame.h"
 #include "actor_orbit_dork.h"
 #include "actor_pose_gex.h"
@@ -28,6 +29,9 @@ typedef struct actor_poly {
     int8_t   layer;
     uint32_t color;       /* AARRGGBB de emision (sin textura) */
     uint8_t  textured;
+    /* S-31: solo ruta iluminada del anfitrion. */
+    uint8_t  normal[3];   /* indices en la tabla Q12 de 244 normales */
+    uint8_t  base[3];     /* RGB base: plano crudo / tinte S-28 deshecho */
 } actor_poly;
 
 typedef struct actor_mesh {
@@ -46,6 +50,9 @@ struct gex_actor_scene {
     size_t     texture_count;
     int        ufo_visible;
     int16_t    ufo_last[3];
+    /* S-31: luz Q12 del anfitrion reconstruida del registro 0 del .DFX. */
+    gex_actor_light host_light;
+    int        host_light_valid;
 };
 
 /*
@@ -106,6 +113,39 @@ static uint32_t actor_payload_color(uint32_t payload)
     g /= 2u;
     b /= 2u;
     return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+/* S-31: bases RGB de la ruta iluminada del anfitrion. */
+static uint8_t actor_double_clamp(uint32_t c)
+{
+    uint32_t v = c * 2u;
+    return (uint8_t)(v > 255u ? 255u : v);
+}
+
+/* Poligono plano: payload crudo 0x00BBGGRR (byte 0 = R, 1 = G, 2 = B), sin
+ * dividir entre 2 y sin pasar por la tabla min(2c,255): la iluminacion Q12
+ * recibe el color base real del motor. */
+static void actor_host_flat_base(uint32_t payload, uint8_t rgb[3])
+{
+    rgb[0] = (uint8_t)(payload & 0xFFu);
+    rgb[1] = (uint8_t)((payload >> 8) & 0xFFu);
+    rgb[2] = (uint8_t)((payload >> 16) & 0xFFu);
+}
+
+/* Texturizado: GEX_ACTOR_HOST_TINT esta predividido entre 2 para la tabla
+ * antigua; en la ruta iluminada (que salta la tabla) se deshace esa
+ * predision: (0x63,0x39,0x42) * 2 = (198,114,132) = 0xFFC67284. */
+static void actor_host_tint_base(uint32_t tint, uint8_t rgb[3])
+{
+    rgb[0] = actor_double_clamp((tint >> 16) & 0xFFu);
+    rgb[1] = actor_double_clamp((tint >> 8) & 0xFFu);
+    rgb[2] = actor_double_clamp(tint & 0xFFu);
+}
+
+static uint32_t actor_argb(const uint8_t rgb[3])
+{
+    return 0xFF000000u | ((uint32_t)rgb[0] << 16) |
+           ((uint32_t)rgb[1] << 8) | (uint32_t)rgb[2];
 }
 
 #ifdef GEX_ACTOR_SCENE_TEST
@@ -308,7 +348,8 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
                              const int32_t pos[3],
                              const gex_actor_pose_entry *pose,
                              size_t pose_count,
-                             const int32_t *bias, uint32_t tint)
+                             const int32_t *bias, uint32_t tint,
+                             int host_lit)
 {
     gex_actor_class cls;
     gex_actor_model model;
@@ -459,6 +500,20 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
         for (k = 0; k < 3; k++) {
             dst->idx[k] = (uint16_t)(base + poly.vtx[k]);
         }
+        if (host_lit) {
+            /* S-31: indice de normal Q12 por esquina (byte +6 del vertice);
+             * se valida el indice de vertice y el rango de la tabla. */
+            for (k = 0; k < 3; k++) {
+                uint8_t ni;
+                if (gex_actor_vertex_normal(image, image_size, &model,
+                                            poly.vtx[k], &ni) !=
+                        GEX_ACTOR_OK ||
+                    ni >= GEX_ACTOR_LIGHT_NORMAL_COUNT) {
+                    return 0;
+                }
+                dst->normal[k] = ni;
+            }
+        }
         if (gex_actor_polygon_textured(image, image_size, &poly)) {
             gex_actor_uv uv;
             if (gex_actor_read_uv(image, image_size, &poly, &uv) !=
@@ -481,7 +536,21 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
              * entradas que no esta ni en el modelo ni en la clase; vive en el
              * ejecutable y todavia no se ha localizado. Hasta entonces el
              * tinte se aplica SOLO al anfitrion y solo a sus texturados. */
-            dst->color = tint;
+            if (host_lit) {
+                uint8_t real_base[3];
+                /* S-31: se valida la base real del original [UV+0xC]
+                 * (0x808080 en el anfitrion); la base visible conserva el
+                 * tinte S-28 deshecho, como se documenta en el informe. */
+                if (gex_actor_read_uv_base(image, image_size, &poly,
+                                           real_base) != GEX_ACTOR_OK) {
+                    return 0;
+                }
+                (void)real_base;
+                actor_host_tint_base(tint, dst->base);
+                dst->color = actor_argb(dst->base);
+            } else {
+                dst->color = tint;
+            }
             for (k = 0; k < 3; k++) {
                 dst->u[k] = uv.u[k];
                 dst->v[k] = uv.v[k];
@@ -508,7 +577,12 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
              * moteado. Se marca con 0x3FFF, el centinela "sin textura" que
              * la aplicacion excluye del atlas. */
             dst->texture = GEX_ACTOR_NO_TEXTURE;
-            dst->color = actor_payload_color(poly.uv_ptr);
+            if (host_lit) {
+                actor_host_flat_base(poly.uv_ptr, dst->base);
+                dst->color = actor_argb(dst->base);
+            } else {
+                dst->color = actor_payload_color(poly.uv_ptr);
+            }
         }
     }
     b->pcount += model.polygon_count;
@@ -594,13 +668,31 @@ gex_actor_scene *gex_actor_scene_create(const uint8_t *image,
         return NULL;
     }
 
+    /* S-31: luz Q12 del anfitrion reconstruida del registro 0 de la tabla
+     * de luces del .DFX (imagen+0x748 en MAP7), con la rotacion traspuesta
+     * de la pose 0 y el estado de luz adjunta medido en el fotograma 428.
+     * Si la imagen no trae cabecera/registro valido, el anfitrion conserva
+     * la ruta antigua (no se inventan luces). */
+    {
+        int16_t rot[9];
+        gex_actor_attached_light attached;
+        gex_actor_light_host_attached(&attached);
+        gex_actor_light_rotation_from_pose(gex_actor_gex_host_pose[0].m,
+                                           rot);
+        if (gex_actor_light_load(image, image_size, 0u, rot, &attached,
+                                 &scene->host_light)) {
+            scene->host_light_valid = 1;
+        }
+    }
+
     /* Anfitrion: tuxgex2_ con la pose medida; el registro 0 de la pose ya
      * trae su posicion de mundo, asi que no se aplica sesgo. */
     memset(&b, 0, sizeof(b));
     if (!builder_add_model(&b, image, image_size, "tuxgex2_", NULL, NULL,
                            gex_actor_gex_host_pose,
                            GEX_ACTOR_GEX_HOST_SUBPARTS, NULL,
-                           GEX_ACTOR_HOST_TINT)) {
+                           GEX_ACTOR_HOST_TINT,
+                           scene->host_light_valid)) {
         builder_free(&b);
         goto fail;
     }
@@ -611,7 +703,7 @@ gex_actor_scene *gex_actor_scene_create(const uint8_t *image,
     for (i = 0; i < 4; i++) {
         if (!builder_add_model(&b, image, image_size, "slim____",
                                kIdentityBasis, kLampPosition[i], NULL, 0,
-                               NULL, GEX_ACTOR_NO_TINT)) {
+                               NULL, GEX_ACTOR_NO_TINT, 0)) {
             builder_free(&b);
             goto fail;
         }
@@ -623,7 +715,7 @@ gex_actor_scene *gex_actor_scene_create(const uint8_t *image,
     for (i = 0; i < 2; i++) {
         if (!builder_add_model(&b, image, image_size, "tork____",
                                kTorchBasis[i], kTorchPosition[i], NULL, 0,
-                               NULL, GEX_ACTOR_NO_TINT)) {
+                               NULL, GEX_ACTOR_NO_TINT, 0)) {
             builder_free(&b);
             goto fail;
         }
@@ -634,7 +726,7 @@ gex_actor_scene *gex_actor_scene_create(const uint8_t *image,
     memset(&b, 0, sizeof(b));
     if (!builder_add_model(&b, image, image_size, "dork____", NULL, NULL,
                            NULL, 0, NULL,
-                           GEX_ACTOR_NO_TINT)) {
+                           GEX_ACTOR_NO_TINT, 0)) {
         builder_free(&b);
         goto fail;
     }
@@ -729,6 +821,7 @@ static void actor_billboard(const gex_emit_matrix *mat, int16_t v[9])
 static gex_emit_status emit_mesh(const actor_mesh *mesh,
                                  const gex_emit_matrix *mat, uint32_t frame,
                                  const int16_t offset[3],
+                                 const gex_actor_light *light,
                                  gex_emit_output *out)
 {
     size_t i;
@@ -764,6 +857,24 @@ static gex_emit_status emit_mesh(const actor_mesh *mesh,
          * degradado casi negro que es el "moteado" de S-18. El original
          * pinta el poligono entero con el mismo color. */
         uint32_t flat_color[3] = {p->color, p->color, p->color};
+        if (light != NULL) {
+            /* S-31: ruta iluminada del anfitrion. Un color base y tres
+             * normales crudas -> tres colores finales Q12 independientes. */
+            const int16_t *n0 = gex_actor_light_normal(p->normal[0]);
+            const int16_t *n1 = gex_actor_light_normal(p->normal[1]);
+            const int16_t *n2 = gex_actor_light_normal(p->normal[2]);
+            uint8_t rgb[3][3];
+            if (n0 == NULL || n1 == NULL || n2 == NULL ||
+                !gex_actor_light_shade(light, n0, n1, n2, p->base, rgb)) {
+                return GEX_EMIT_ERR_ARG;
+            }
+            for (k = 0; k < 3; k++) {
+                flat_color[k] = 0xFF000000u |
+                                ((uint32_t)rgb[k][0] << 16) |
+                                ((uint32_t)rgb[k][1] << 8) |
+                                (uint32_t)rgb[k][2];
+            }
+        }
         st = gex_emit_project(mat, flat, flat_color,
                               p->u, p->v,
                               p->texture, p->layer, (uint32_t)i, &tri);
@@ -783,6 +894,9 @@ static gex_emit_status emit_mesh(const actor_mesh *mesh,
                 tri.opcode = 0xB6u;
                 tri.flags |= GEX_EMIT_F_NEAR_EMITTER;
             }
+        }
+        if (light != NULL) {
+            tri.flags |= GEX_EMIT_F_VERTEX_LIT;
         }
         if (gex_emit_output_push(out, &tri) != GEX_EMIT_OK) {
             return GEX_EMIT_ERR_NOMEM;
@@ -810,20 +924,23 @@ gex_emit_status gex_actor_scene_emit(gex_actor_scene *scene,
     anim = (frame >= GEX_ACTOR_SCENE_UFO_START_FRAME)
                ? frame - GEX_ACTOR_SCENE_UFO_START_FRAME
                : 0u;
-    st = emit_mesh(&scene->host, mat, anim, NULL, out);
+    /* S-31: solo el anfitrion usa la ruta iluminada Q12; lamparas, antorchas
+     * y OVNI conservan exactamente la emision anterior. */
+    st = emit_mesh(&scene->host, mat, anim, NULL,
+                   scene->host_light_valid ? &scene->host_light : NULL, out);
     if (st != GEX_EMIT_OK) {
         return st;
     }
-    st = emit_mesh(&scene->lamps, mat, anim, NULL, out);
+    st = emit_mesh(&scene->lamps, mat, anim, NULL, NULL, out);
     if (st != GEX_EMIT_OK) {
         return st;
     }
-    st = emit_mesh(&scene->torches, mat, anim, NULL, out);
+    st = emit_mesh(&scene->torches, mat, anim, NULL, NULL, out);
     if (st != GEX_EMIT_OK) {
         return st;
     }
     if (ufo && actor_orbit_sample(frame, &orbit)) {
-        st = emit_mesh(&scene->ufo, mat, anim, orbit, out);
+        st = emit_mesh(&scene->ufo, mat, anim, orbit, NULL, out);
         if (st != GEX_EMIT_OK) {
             return st;
         }

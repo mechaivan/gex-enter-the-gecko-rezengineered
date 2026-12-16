@@ -126,6 +126,10 @@ typedef enum {
 #define GEX_EMIT_F_FAR_EMITTER   0x04u /* emisor lejano 0x426588 */
 #define GEX_EMIT_F_NEAR_EMITTER  0x08u /* emisor cercano 0x426256 */
 #define GEX_EMIT_F_FOG_PASS      0x10u /* segunda pasada: niebla pura (base 0x00FFFFFF) */
+#define GEX_EMIT_F_VERTEX_LIT    0x20u /* S-31: color[3] ya es el color final por
+                                        * vertice (iluminacion Q12 del anfitrion);
+                                        * geometry.c lo conserva sin aplicar la
+                                        * tabla min(2c,255), alfa incluido */
 
 typedef struct {
     uint32_t color[3];     /* AARRGGBB por vértice, niebla aplicada si procede */

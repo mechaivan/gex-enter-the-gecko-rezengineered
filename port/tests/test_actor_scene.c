@@ -21,6 +21,8 @@
  * Si MAP7.DFX no esta, el test se salta (igual que el resto de la suite).
  */
 
+#include "gex/actor.h"
+#include "gex/actor_light.h"
 #include "gex/actor_scene.h"
 #include "gex/camera.h"
 #include "gex/geometry.h"
@@ -53,6 +55,18 @@ static int failures;
         if (va != vb) {                                                      \
             failures++;                                                      \
             printf("FAIL %s:%d: %s = %llu, esperado %llu\n", __FILE__,       \
+                   __LINE__, #a, va, vb);                                    \
+        }                                                                    \
+    } while (0)
+
+#define CHECK_EQ_I(a, b)                                                     \
+    do {                                                                     \
+        long long va = (long long)(a);                                       \
+        long long vb = (long long)(b);                                       \
+        checks++;                                                            \
+        if (va != vb) {                                                      \
+            failures++;                                                      \
+            printf("FAIL %s:%d: %s = %lld, esperado %lld\n", __FILE__,       \
                    __LINE__, #a, va, vb);                                    \
         }                                                                    \
     } while (0)
@@ -123,20 +137,6 @@ static uint32_t expect_emission_color(uint8_t r, uint8_t g, uint8_t b)
            ((uint32_t)(g / 2u) << 8) | (uint32_t)(b / 2u);
 }
 
-static uint8_t expect_table(uint8_t c)
-{
-    unsigned v = (unsigned)c * 2u;
-    return (uint8_t)(v > 255u ? 255u : v);
-}
-
-static uint32_t expect_pipeline_color(uint8_t r, uint8_t g, uint8_t b)
-{
-    return 0xFF000000u |
-           ((uint32_t)expect_table((uint8_t)(r / 2u)) << 16) |
-           ((uint32_t)expect_table((uint8_t)(g / 2u)) << 8) |
-           (uint32_t)expect_table((uint8_t)(b / 2u));
-}
-
 static void check_payload_decode(void)
 {
 #ifdef GEX_ACTOR_SCENE_TEST
@@ -174,186 +174,419 @@ static void check_payload_decode(void)
 #endif
 }
 
+/* ======================================================================
+ * S-31: iluminacion Q12 por vertice del anfitrion
+ *
+ * El anfitrion `tuxgex2_` usa la ruta iluminada: un color base por triangulo
+ * (payload plano crudo o tinte S-28 deshecho) y una normal cruda por esquina
+ * (byte +6 del vertice en la tabla de 244) -> tres colores finales Q12
+ * independientes. Lamparas, antorchas, OVNI y nivel conservan la ruta antigua.
+ * ====================================================================== */
+
+static const int16_t kS31Pose0[9] = {
+    -2559, 3197, 0,
+    -3197, -2559, 0,
+    0, 0, 4096
+};
+
+static int s31_load_host_light(const gex_scene_level *scene,
+                               gex_actor_light *light)
+{
+    int16_t rot[9];
+    gex_actor_attached_light attached;
+
+    gex_actor_light_rotation_from_pose(kS31Pose0, rot);
+    gex_actor_light_host_attached(&attached);
+    return gex_actor_light_load(scene->container.image,
+                                scene->container.image_size, 0u, rot,
+                                &attached, light);
+}
+
+static int s31_host_model(const gex_scene_level *scene,
+                          gex_actor_model *model)
+{
+    gex_actor_class cls;
+
+    if (gex_actor_class_find(scene->container.image,
+                             scene->container.image_size, "tuxgex2_",
+                             &cls) != GEX_ACTOR_OK) {
+        return 0;
+    }
+    return gex_actor_model_read(scene->container.image,
+                                scene->container.image_size, &cls, 0,
+                                model) == GEX_ACTOR_OK;
+}
+
+/* Color esperado de un triangulo del anfitrion (indice `pi` del modelo) con
+ * la formula Q12 y datos leidos del .DFX: normal +6 de cada vertice, base
+ * plana cruda o base texturada (198,114,132), y valida la base real
+ * [UV+0xC] == 0x808080 en los texturizados. */
+static int s31_expected_host_triangle(const gex_scene_level *scene,
+                                      const gex_actor_model *model,
+                                      uint32_t pi,
+                                      const gex_actor_light *light,
+                                      uint32_t color[3], uint8_t base[3],
+                                      int *textured)
+{
+    const uint8_t *image = scene->container.image;
+    size_t size = scene->container.image_size;
+    gex_actor_polygon poly;
+    const int16_t *normals[3];
+    uint8_t rgb[3][3];
+    int k;
+
+    if (gex_actor_read_polygon(image, size, model, pi, &poly) !=
+        GEX_ACTOR_OK) {
+        return 0;
+    }
+    *textured = gex_actor_polygon_textured(image, size, &poly);
+    if (*textured) {
+        gex_actor_uv uv;
+        uint8_t real_base[3];
+        if (gex_actor_read_uv(image, size, &poly, &uv) != GEX_ACTOR_OK ||
+            gex_actor_read_uv_base(image, size, &poly, real_base) !=
+                GEX_ACTOR_OK) {
+            return 0;
+        }
+        if (real_base[0] != 128u || real_base[1] != 128u ||
+            real_base[2] != 128u) {
+            return 0;
+        }
+        /* GEX_ACTOR_HOST_TINT (0x63,0x39,0x42) deshecho: *2 = (198,114,132). */
+        base[0] = 198u;
+        base[1] = 114u;
+        base[2] = 132u;
+    } else {
+        /* Payload plano crudo 0x00BBGGRR: byte 0 R, 1 G, 2 B. */
+        base[0] = (uint8_t)(poly.uv_ptr & 0xFFu);
+        base[1] = (uint8_t)((poly.uv_ptr >> 8) & 0xFFu);
+        base[2] = (uint8_t)((poly.uv_ptr >> 16) & 0xFFu);
+    }
+    for (k = 0; k < 3; k++) {
+        uint8_t ni;
+        if (gex_actor_vertex_normal(image, size, model, poly.vtx[k],
+                                    &ni) != GEX_ACTOR_OK) {
+            return 0;
+        }
+        normals[k] = gex_actor_light_normal(ni);
+        if (normals[k] == NULL) {
+            return 0;
+        }
+    }
+    if (!gex_actor_light_shade(light, normals[0], normals[1], normals[2],
+                               base, rgb)) {
+        return 0;
+    }
+    for (k = 0; k < 3; k++) {
+        color[k] = 0xFF000000u | ((uint32_t)rgb[k][0] << 16) |
+                   ((uint32_t)rgb[k][1] << 8) | (uint32_t)rgb[k][2];
+    }
+    return 1;
+}
+
+static uint8_t s31_table(uint8_t c)
+{
+    unsigned v = (unsigned)c * 2u;
+    return (uint8_t)(v > 255u ? 255u : v);
+}
+
 static void check_host_color_pipeline(const gex_scene_level *scene)
 {
-    const size_t base = scene->emit.count - scene->actor_triangles;
+    static const struct { uint32_t payload; unsigned n; } groups[7] = {
+        {0x301FBAE1u, 255u}, {0x301F9000u, 146u}, {0x309B6800u, 54u},
+        {0x300000ACu, 20u},  {0x3088004Fu, 14u},  {0x303636BEu, 9u},
+        {0x305F5FBBu, 8u},
+    };
+    const size_t base_off = scene->emit.count - scene->actor_triangles;
+    gex_actor_model model;
+    gex_actor_light light;
     gex_emit_output host;
     gex_geometry geom;
-    size_t i;
-    int host_flat = 0;
+    uint32_t expected[615u * 3u];
+    size_t i, flat = 0, textured = 0, mismatch = 0, bad_flag = 0;
+    size_t distinct_tris = 0, table_diff = 0, unmatched = 0;
+    unsigned group_count[7] = {0};
+    int max_r = 0, max_g = 0, max_b = 0;
+    size_t gv;
 
+    CHECK(s31_host_model(scene, &model));
+    CHECK_EQ_U(model.polygon_count, 615u);
+    CHECK_EQ_U(s31_load_host_light(scene, &light), 1);
+
+    /* S-31: cobertura de normales del anfitrion sobre sus 334 vertices:
+     * 166 indices distintos, maximo 241 y ninguno fuera de la tabla de 244. */
+    {
+        uint64_t seen[4] = {0, 0, 0, 0};
+        unsigned distinct = 0, out_of_range = 0, max_ni = 0;
+        uint32_t vi;
+        for (vi = 0; vi < model.vertex_count; vi++) {
+            uint8_t ni = 0xFFu;
+            if (gex_actor_vertex_normal(scene->container.image,
+                                        scene->container.image_size,
+                                        &model, vi, &ni) != GEX_ACTOR_OK ||
+                ni >= GEX_ACTOR_LIGHT_NORMAL_COUNT) {
+                out_of_range++;
+                continue;
+            }
+            if ((seen[ni >> 6] & (1ull << (ni & 63u))) == 0) {
+                seen[ni >> 6] |= (uint64_t)1u << (ni & 63u);
+                distinct++;
+            }
+            if ((unsigned)ni > max_ni) {
+                max_ni = ni;
+            }
+        }
+        printf("S-31 normales anfitrion: vertices=%u indices_distintos=%u "
+               "max=%u fuera_rango=%u\n", (unsigned)model.vertex_count,
+               distinct, max_ni, out_of_range);
+        CHECK_EQ_U(model.vertex_count, 334u);
+        CHECK_EQ_U(distinct, 166u);
+        CHECK_EQ_U(max_ni, 241u);
+        CHECK_EQ_U(out_of_range, 0u);
+    }
+
+    for (i = 0; i < 615u; i++) {
+        uint32_t want[3];
+        uint8_t base[3] = {0, 0, 0};
+        int tex = 0;
+        const gex_emit_triangle *tri = &scene->emit.tris[base_off + i];
+        int k;
+
+        CHECK(s31_expected_host_triangle(scene, &model, (uint32_t)i,
+                                         &light, want, base, &tex));
+        if (tex) {
+            textured++;
+            CHECK(tri->texture != GEX_ACTOR_NO_TEXTURE);
+        } else {
+            flat++;
+            CHECK(tri->texture == GEX_ACTOR_NO_TEXTURE);
+        }
+        for (k = 0; k < 3; k++) {
+            expected[i * 3u + (size_t)k] = want[k];
+            if (tri->color[k] != want[k]) {
+                mismatch++;
+            }
+        }
+        if ((tri->flags & GEX_EMIT_F_VERTEX_LIT) == 0u) {
+            bad_flag++;
+        }
+        if (tri->color[0] != tri->color[1] ||
+            tri->color[1] != tri->color[2]) {
+            distinct_tris++;
+        }
+        if (!tex) {
+            for (k = 0; k < 7; k++) {
+                if (base[0] == (uint8_t)(groups[k].payload & 0xFFu) &&
+                    base[1] == (uint8_t)((groups[k].payload >> 8) & 0xFFu) &&
+                    base[2] == (uint8_t)((groups[k].payload >> 16) & 0xFFu)) {
+                    group_count[k]++;
+                }
+            }
+        }
+    }
+    printf("S-31 anfitrion: planos=%u texturados=%u con_3_colores_distintos=%u "
+           "discrepancias=%u sin_flag=%u\n", (unsigned)flat,
+           (unsigned)textured, (unsigned)distinct_tris,
+           (unsigned)mismatch, (unsigned)bad_flag);
+    CHECK_EQ_U(flat, 506u);
+    CHECK_EQ_U(textured, 109u);
+    CHECK_EQ_U(mismatch, 0u);
+    CHECK_EQ_U(bad_flag, 0u);
+    CHECK(distinct_tris > 0u);
+    for (i = 0; i < 7u; i++) {
+        printf("S-31 payload 0x%08X: triangulos=%u\n",
+               (unsigned)groups[i].payload, (unsigned)group_count[i]);
+        CHECK_EQ_U(group_count[i], groups[i].n);
+    }
+
+    /* Una sola pasada de iluminacion: el ejemplo de piel (S-30) da
+     * (124,56,8); aplicarle otra vez la formula cambia el color. */
+    {
+        int16_t n_ex[3] = {3193, -2269, -1194};
+        uint8_t base_ex[3] = {225, 186, 31};
+        uint8_t once[3], twice[3];
+        CHECK_EQ_I(gex_actor_light_shade_vertex(&light, n_ex, base_ex, once),
+                   1);
+        CHECK_EQ_I(gex_actor_light_shade_vertex(&light, n_ex, once, twice),
+                   1);
+        CHECK(once[0] == 124 && once[1] == 56 && once[2] == 8);
+        CHECK(memcmp(once, twice, 3) != 0);
+    }
+
+    /* Pipeline completo: el flag 0x20 salta min(2c,255) y conserva el color
+     * final y el alfa. Si la tabla se aplicara, duplicaria los canales bajos;
+     * ninguna salida del anfitrion puede superar el maximo de su base
+     * (225,186,155) porque la luz solo oscurece; el maximo observado en
+     * esta captura es (225,114,97). */
     memset(&host, 0, sizeof(host));
-    host.tris = scene->emit.tris + base;
+    host.tris = scene->emit.tris + base_off;
     host.count = 615u;
     host.capacity = 615u;
-
-    /* Nivel 1: color de emision de cada poligono plano, antes de la tabla
-     * de geometry.c. */
-    for (i = 0; i < host.count; i++) {
-        const gex_emit_triangle *tri = &host.tris[i];
-        size_t k;
-        if (tri->texture != GEX_ACTOR_NO_TEXTURE) {
-            continue;
-        }
-        host_flat++;
-        for (k = 0; k < 7u; k++) {
-            uint32_t want = expect_emission_color(kPayloadGroups[k].r,
-                                                  kPayloadGroups[k].g,
-                                                  kPayloadGroups[k].b);
-            if (tri->color[0] == want) {
-                CHECK(tri->color[1] == want && tri->color[2] == want);
-            }
-        }
-    }
-    CHECK_EQ_U(host_flat, 506u);
-    for (i = 0; i < 7u; i++) {
-        const payload_case *g = &kPayloadGroups[i];
-        uint32_t want = expect_emission_color(g->r, g->g, g->b);
-        size_t t, count = 0;
-        for (t = 0; t < host.count; t++) {
-            if (host.tris[t].texture == GEX_ACTOR_NO_TEXTURE &&
-                host.tris[t].color[0] == want) {
-                count++;
-            }
-        }
-        printf("payload 0x%08X: emision=0x%08X poligonos=%u\n",
-               (unsigned)g->payload, (unsigned)want, (unsigned)count);
-        CHECK_EQ_U(count, g->n);
-    }
-
-    /* Nivel 2: pipeline completo (tabla 0x555158 de geometry.c). */
     CHECK(gex_geometry_build(&host, &geom) == GEX_GEOM_OK);
-    for (i = 0; i < 7u; i++) {
-        const payload_case *g = &kPayloadGroups[i];
-        uint32_t want = expect_pipeline_color(g->r, g->g, g->b);
-        uint32_t wrong = expect_pipeline_color(g->b, g->g, g->r);
-        size_t v, right = 0, permuted = 0;
-        for (v = 0; v < geom.vertex_count; v++) {
-            if (geom.vertices[v].color == want) {
-                right++;
-            }
-            if (geom.vertices[v].color == wrong) {
-                permuted++;
+    for (gv = 0; gv < geom.vertex_count; gv++) {
+        const gex_vertex *v = &geom.vertices[gv];
+        size_t e;
+        int found = 0;
+        uint8_t r = (uint8_t)((v->color >> 16) & 0xFFu);
+        uint8_t g = (uint8_t)((v->color >> 8) & 0xFFu);
+        uint8_t b = (uint8_t)(v->color & 0xFFu);
+        if ((v->flags & GEX_EMIT_F_VERTEX_LIT) == 0u) {
+            bad_flag++;
+        }
+        if ((v->color >> 24) != 0xFFu) {
+            bad_flag++;
+        }
+        for (e = 0; e < 615u * 3u; e++) {
+            if (v->color == expected[e]) {
+                found = 1;
+                break;
             }
         }
-        printf("payload 0x%08X: vertice=0x%08X encontrados=%u "
-               "permutado=0x%08X encontrados=%u\n",
-               (unsigned)g->payload, (unsigned)want, (unsigned)right,
-               (unsigned)wrong, (unsigned)permuted);
-        CHECK(right > 0u);
-        CHECK_EQ_U(permuted, 0u);
+        if (!found) {
+            unmatched++;
+        }
+        if (s31_table(r) != r || s31_table(g) != g || s31_table(b) != b) {
+            table_diff++;
+        }
+        if ((int)r > max_r) max_r = r;
+        if ((int)g > max_g) max_g = g;
+        if ((int)b > max_b) max_b = b;
     }
+    printf("S-31 pipeline: vertices=%u sin_coincidencia=%u "
+           "con_bypass_efectivo=%u max_rgb=(%d,%d,%d)\n",
+           (unsigned)geom.vertex_count, (unsigned)unmatched,
+           (unsigned)table_diff, max_r, max_g, max_b);
+    CHECK(geom.vertex_count > 0u);
+    CHECK_EQ_U(unmatched, 0u);
+    CHECK(table_diff > 0u);
+    CHECK_EQ_U(bad_flag, 0u);
+    CHECK(max_r <= 225);
+    CHECK(max_g <= 186);
+    CHECK(max_b <= 155);
     gex_geometry_free(&geom);
 }
 
-/* S-28: tinte de los poligonos TEXTURADOS del anfitrion.
+/* S-31: tinte de la camisa en la ruta iluminada.
  *
- * La constante `GEX_ACTOR_HOST_TINT` vale `0xFF633942`: bytes (0x63,0x39,0x42)
- * que, una vez aplicada la tabla `min(2c,255)` de geometry.c, dan
- * (198,114,132), el rosa medido en el original. El valor anterior
- * `0xFF636942` (bytes 0x63,0x69,0x42) daba (198,210,132), verde claro.
- *
- * Comprueba cuatro cosas: los 109 texturados del anfitrion emiten el tinte
- * nuevo en los tres vertices, el pipeline produce (198,114,132), el valor
- * erroneo no aparece en ningun vertice y ningun triangulo de otro actor
- * (lamparas, antorchas, OVNI) lleva el tinte. */
+ * La constante GEX_ACTOR_HOST_TINT = 0xFF633942 (0x63,0x39,0x42) estaba
+ * predividida entre 2 para la tabla antigua. Al saltar la tabla (flag 0x20),
+ * la base texturada se deshace una sola vez: *2 = (198,114,132) = 0xFFC67284,
+ * y pasa por Q12. El original guarda 0x808080 en [UV+0xC]; se valida el campo.
+ * Los 109 texturados del anfitrion deben coincidir exactamente con la formula
+ * usando esa base; el resto de actores no lleva flag iluminado ni tinte. */
 static void check_host_tint(const gex_scene_level *scene)
 {
-    static const uint32_t kTint = 0xFF633942u; /* (99,57,66) ya dividido */
-    static const uint32_t kOldBad = 0xFFC6D284u; /* (198,210,132) erroneo */
-    static const uint32_t kNewGood = 0xFFC67284u; /* (198,114,132) medido */
-    const size_t base = scene->emit.count - scene->actor_triangles;
-    gex_emit_output host;
-    gex_geometry geom;
-    size_t i, textured = 0, tinted = 0, wrong = 0;
-    size_t old_hits = 0, good_hits = 0;
-    size_t others_textured = 0, others_tinted = 0, others_plain = 0;
+    static const uint8_t kBase[3] = {198u, 114u, 132u};
+    const size_t base_off = scene->emit.count - scene->actor_triangles;
+    static const uint32_t kLegacyTint = 0xFF633942u;
+    static const uint32_t kWrongTint = 0xFFC6D284u;
+    gex_actor_model model;
+    gex_actor_light light;
+    size_t i, textured = 0, base_ok = 0, match = 0, bad = 0;
+    size_t others = 0, others_lit = 0, others_tinted = 0;
+    size_t others_textured = 0, others_white = 0;
+    size_t others_flat = 0, others_flat_bad = 0, level_lit = 0;
 
-    memset(&host, 0, sizeof(host));
-    host.tris = scene->emit.tris + base;
-    host.count = 615u;
-    host.capacity = 615u;
+    CHECK(s31_host_model(scene, &model));
+    CHECK_EQ_U(s31_load_host_light(scene, &light), 1);
+    CHECK_EQ_U(0xFFC67284u,
+               0xFF000000u | ((uint32_t)kBase[0] << 16) |
+                   ((uint32_t)kBase[1] << 8) | (uint32_t)kBase[2]);
 
-    for (i = 0; i < host.count; i++) {
-        const gex_emit_triangle *tri = &host.tris[i];
-        if (tri->texture == GEX_ACTOR_NO_TEXTURE) {
+    for (i = 0; i < 615u; i++) {
+        uint32_t want[3];
+        uint8_t base[3] = {0, 0, 0};
+        int tex = 0, k, ok = 1;
+        CHECK(s31_expected_host_triangle(scene, &model, (uint32_t)i,
+                                         &light, want, base, &tex));
+        if (!tex) {
             continue;
         }
         textured++;
-        if (tri->color[0] == kTint && tri->color[1] == kTint &&
-            tri->color[2] == kTint) {
-            tinted++;
+        if (base[0] == kBase[0] && base[1] == kBase[1] &&
+            base[2] == kBase[2]) {
+            base_ok++;
+        }
+        for (k = 0; k < 3; k++) {
+            if (scene->emit.tris[base_off + i].color[k] != want[k]) {
+                ok = 0;
+            }
+        }
+        if (ok) {
+            match++;
         } else {
-            wrong++;
+            bad++;
         }
     }
-    printf("S-28 tinte: texturados=%u con_tinte=0x%08X=%u otros=%u\n",
-           (unsigned)textured, (unsigned)kTint, (unsigned)tinted,
-           (unsigned)wrong);
+    printf("S-31 tinte S-28: texturados=%u base_198_114_132=%u "
+           "coinciden_Q12=%u discrepancias=%u\n", (unsigned)textured,
+           (unsigned)base_ok, (unsigned)match, (unsigned)bad);
     CHECK_EQ_U(textured, 109u);
-    CHECK_EQ_U(tinted, 109u);
-    CHECK_EQ_U(wrong, 0u);
+    CHECK_EQ_U(base_ok, 109u);
+    CHECK_EQ_U(match, 109u);
+    CHECK_EQ_U(bad, 0u);
 
-    /* Pipeline: el tinte nuevo aparece; el valor erroneo, nunca. */
-    CHECK(gex_geometry_build(&host, &geom) == GEX_GEOM_OK);
-    for (i = 0; i < geom.vertex_count; i++) {
-        if (geom.vertices[i].color == kNewGood) {
-            good_hits++;
-        }
-        if (geom.vertices[i].color == kOldBad) {
-            old_hits++;
-        }
-    }
-    printf("S-28 pipeline: vertices=0x%08X=%u vertices=0x%08X=%u\n",
-           (unsigned)kNewGood, (unsigned)good_hits,
-           (unsigned)kOldBad, (unsigned)old_hits);
-    CHECK(good_hits > 0u);
-    CHECK_EQ_U(old_hits, 0u);
-    gex_geometry_free(&geom);
-
-    /* Aislamiento: los texturados de los demas actores siguen sin tinte. */
-    for (i = base + 615u; i < base + scene->actor_triangles; i++) {
+    /* Aislamiento: fuera del anfitrion nada usa la ruta iluminada y la
+     * emision antigua queda exactamente como estaba (texturados blancos,
+     * planos con el color a la mitad y los tres vertices iguales). */
+    for (i = 0; i < scene->emit.count; i++) {
         const gex_emit_triangle *tri = &scene->emit.tris[i];
-        int any;
-        if (tri->texture == GEX_ACTOR_NO_TEXTURE) {
+        int k;
+        if (i >= base_off && i < base_off + 615u) {
             continue;
         }
-        others_textured++;
-        any = tri->color[0] == kTint || tri->color[1] == kTint ||
-              tri->color[2] == kTint;
-        if (any) {
-            others_tinted++;
-        } else if (tri->color[0] == 0xFFFFFFFFu &&
-                   tri->color[1] == 0xFFFFFFFFu &&
-                   tri->color[2] == 0xFFFFFFFFu) {
-            others_plain++;
+        if (i < base_off) {
+            if (tri->flags & GEX_EMIT_F_VERTEX_LIT) {
+                level_lit++;
+            }
+            continue;
+        }
+        others++;
+        if (tri->flags & GEX_EMIT_F_VERTEX_LIT) {
+            others_lit++;
+        }
+        for (k = 0; k < 3; k++) {
+            if (tri->color[k] == kLegacyTint || tri->color[k] == kWrongTint) {
+                others_tinted++;
+            }
+        }
+        if (tri->texture != GEX_ACTOR_NO_TEXTURE) {
+            others_textured++;
+            if (tri->color[0] == 0xFFFFFFFFu &&
+                tri->color[1] == 0xFFFFFFFFu &&
+                tri->color[2] == 0xFFFFFFFFu) {
+                others_white++;
+            }
+        } else {
+            others_flat++;
+            if (tri->color[0] != tri->color[1] ||
+                tri->color[1] != tri->color[2]) {
+                others_flat_bad++;
+            }
+            for (k = 0; k < 3; k++) {
+                uint32_t c = tri->color[k];
+                if ((c >> 24) != 0xFFu || ((c >> 16) & 0xFFu) > 0x7Fu ||
+                    ((c >> 8) & 0xFFu) > 0x7Fu || (c & 0xFFu) > 0x7Fu) {
+                    others_flat_bad++;
+                }
+            }
         }
     }
-    printf("S-28 aislamiento: texturados_ajenos=%u con_tinte=%u sin_tinte=%u\n",
-           (unsigned)others_textured, (unsigned)others_tinted,
-           (unsigned)others_plain);
-    CHECK(others_textured > 0u);
+    printf("S-31 aislamiento: ajenos=%u con_flag_iluminado=%u "
+           "con_tinte_anfitrion=%u texturados_ajenos=%u blancos=%u "
+           "planos_ajenos=%u planos_raros=%u nivel_con_flag=%u\n",
+           (unsigned)others, (unsigned)others_lit,
+           (unsigned)others_tinted, (unsigned)others_textured,
+           (unsigned)others_white, (unsigned)others_flat,
+           (unsigned)others_flat_bad, (unsigned)level_lit);
+    CHECK_EQ_U(others, 1257u - 615u);
+    CHECK_EQ_U(others_lit, 0u);
     CHECK_EQ_U(others_tinted, 0u);
-    CHECK_EQ_U(others_plain, others_textured);
-
-    /* Y fuera del bloque del anfitrion no aparece el tinte en NINGUN vertice,
-     * ni siquiera en los 1822 texturados del nivel. */
-    {
-        size_t hits = 0;
-        for (i = 0; i < scene->emit.count; i++) {
-            const gex_emit_triangle *tri = &scene->emit.tris[i];
-            if (i >= base && i < base + 615u) {
-                continue;
-            }
-            if (tri->color[0] == kTint || tri->color[1] == kTint ||
-                tri->color[2] == kTint) {
-                hits++;
-            }
-        }
-        printf("S-28 aislamiento global: triangulos_con_tinte_fuera=%u de %u\n",
-               (unsigned)hits, (unsigned)scene->emit.count);
-        CHECK_EQ_U(hits, 0u);
-    }
+    CHECK_EQ_U(level_lit, 0u);
+    CHECK(others_textured > 0u);
+    CHECK_EQ_U(others_white, others_textured);
+    CHECK(others_flat > 0u);
+    CHECK_EQ_U(others_flat_bad, 0u);
 }
 
 static void check_flipbook(gex_actor_scene *actors, uint32_t frame,
@@ -513,28 +746,37 @@ int main(void)
             CHECK(max_y >= 298 && max_y <= 312);
         }
 
-        /* S-19: color plano en los TRES vertices y centinela de textura. */
+        /* S-31: ruta iluminada del anfitrion. Cada esquina lleva su color
+         * final Q12 (opaco, flag VERTEX_LIT) y se conservan los 506 planos
+         * y 109 texturados medidos. */
         {
             size_t base = scene.emit.count - scene.actor_triangles;
-            size_t t, flat = 0, textured = 0, bad_color = 0;
+            size_t t, flat = 0, textured = 0, bad_alpha = 0, bad_flag = 0;
             for (t = base; t < base + 615u; t++) {
                 const gex_emit_triangle *tri = &scene.emit.tris[t];
+                int k;
                 if (tri->texture == GEX_ACTOR_NO_TEXTURE) {
                     flat++;
-                    if (tri->color[0] != tri->color[1] ||
-                        tri->color[1] != tri->color[2]) {
-                        bad_color++;
-                    }
                 } else {
                     textured++;
                 }
+                for (k = 0; k < 3; k++) {
+                    if ((tri->color[k] >> 24) != 0xFFu) {
+                        bad_alpha++;
+                    }
+                }
+                if ((tri->flags & GEX_EMIT_F_VERTEX_LIT) == 0u) {
+                    bad_flag++;
+                }
             }
-            printf("anfitrion: planos=%u texturados=%u color_desigual=%u\n",
-                   (unsigned)flat, (unsigned)textured, (unsigned)bad_color);
+            printf("anfitrion: planos=%u texturados=%u alfa_malo=%u sin_flag=%u\n",
+                   (unsigned)flat, (unsigned)textured, (unsigned)bad_alpha,
+                   (unsigned)bad_flag);
             /* 615 poligonos: 506 planos + 109 texturados (medidos). */
             CHECK_EQ_U(flat, 506u);
             CHECK_EQ_U(textured, 109u);
-            CHECK_EQ_U(bad_color, 0u);
+            CHECK_EQ_U(bad_alpha, 0u);
+            CHECK_EQ_U(bad_flag, 0u);
         }
 
         /* S-26: los siete payloads del anfitrion, de la emision al vertice. */

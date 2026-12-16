@@ -840,6 +840,49 @@ static void test_color_table(void)
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* Bypass de la tabla para vertices ya iluminados (S-31)              */
+/* ------------------------------------------------------------------ */
+
+/* El flag GEX_EMIT_F_VERTEX_LIT (0x20) marca triangulos cuyo color[3] ya es
+ * el color final por vertice de la ruta Q12 del anfitrion. geometry.c debe
+ * copiarlo tal cual (alfa incluido) y no aplicar min(2c,255). Sin el flag,
+ * la tabla antigua sigue actuando exactamente igual. */
+static void test_vertex_lit_bypass(void)
+{
+    gex_emit_triangle tri = mk_tri();
+    gex_emit_output in = wrap(&tri, 1);
+    gex_geometry g;
+
+    tri.color[0] = 0xFFC67284u; /* camisa S-28: (198,114,132) */
+    tri.color[1] = 0xFFE1BA1Fu; /* piel plana: (225,186,31) */
+    tri.color[2] = 0x80123456u; /* alfa 0x80 se conserva tal cual */
+    tri.flags = GEX_EMIT_F_VERTEX_LIT | GEX_EMIT_F_NEAR_EMITTER;
+    CHECK(gex_geometry_build(&in, &g) == GEX_GEOM_OK);
+    if (g.vertices != NULL) {
+        CHECK(g.vertex_count == 3u);
+        CHECK(g.vertices[0].color == 0xFFC67284u);
+        CHECK(g.vertices[1].color == 0xFFE1BA1Fu);
+        CHECK(g.vertices[2].color == 0x80123456u);
+        CHECK((g.vertices[2].color >> 24) == 0x80u);
+        CHECK(g.vertices[0].flags == tri.flags);
+        CHECK((g.vertices[0].flags & GEX_EMIT_F_VERTEX_LIT) != 0u);
+    }
+    gex_geometry_free(&g);
+
+    /* Mismos colores sin el flag: la tabla antigua los satura. */
+    tri.flags = GEX_EMIT_F_NEAR_EMITTER;
+    CHECK(gex_geometry_build(&in, &g) == GEX_GEOM_OK);
+    if (g.vertices != NULL) {
+        CHECK(g.vertices[0].color == 0xFFFFE4FFu); /* 198,114,132 -> 255,228,255 */
+        CHECK(g.vertices[1].color == 0xFFFFFF3Eu); /* 225,186,31  -> 255,255,62 */
+        CHECK(g.vertices[2].color == 0x802468ACu); /* 0x12,0x34,0x56 -> x2 */
+        CHECK((g.vertices[2].color >> 24) == 0x80u);
+        CHECK((g.vertices[0].flags & GEX_EMIT_F_VERTEX_LIT) == 0u);
+    }
+    gex_geometry_free(&g);
+}
+
 int main(void)
 {
     test_single_triangle();
@@ -848,6 +891,7 @@ int main(void)
     test_blend_runs();
     test_fog_pass();
     test_color_table();
+    test_vertex_lit_bypass();
     test_subdivided();
     test_end_to_end_far();
     test_end_to_end_subdivide();

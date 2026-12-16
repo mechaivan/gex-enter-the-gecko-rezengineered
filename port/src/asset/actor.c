@@ -228,6 +228,31 @@ gex_actor_status gex_actor_vertex(const uint8_t *image, size_t image_size,
     return GEX_ACTOR_OK;
 }
 
+/* S-31: el byte +6 del vertice de 12 B es el indice de la normal Q12. El
+ * registro entero se valida contra la imagen (mismo contrato que
+ * gex_actor_vertex). */
+gex_actor_status gex_actor_vertex_normal(const uint8_t *image,
+                                         size_t image_size,
+                                         const gex_actor_model *model,
+                                         uint32_t index,
+                                         uint8_t *normal_index)
+{
+    uint32_t offset;
+
+    if (image == NULL || model == NULL || normal_index == NULL) {
+        return GEX_ACTOR_ERR_ARG;
+    }
+    if (index >= model->vertex_count) {
+        return GEX_ACTOR_ERR_RANGE;
+    }
+    offset = model->vertex_table + index * GEX_ACTOR_VERTEX_SIZE;
+    if (!actor_in_range(image_size, offset, GEX_ACTOR_VERTEX_SIZE)) {
+        return GEX_ACTOR_ERR_RANGE;
+    }
+    *normal_index = image[offset + 6u];
+    return GEX_ACTOR_OK;
+}
+
 gex_actor_status gex_actor_read_polygon(const uint8_t *image, size_t image_size,
                                    const gex_actor_model *model, uint32_t index,
                                    gex_actor_polygon *out)
@@ -310,6 +335,27 @@ gex_actor_status gex_actor_read_uv(const uint8_t *image, size_t image_size,
     out->texture = actor_u16(image + poly->uv_ptr + 6u) & 0x3FFFu;
     out->mode = (uint16_t)((actor_u16(image + poly->uv_ptr + 6u) >> 14) & 0x3u);
     out->layer = (int8_t)image[poly->uv_ptr + 0x0Bu];
+    return GEX_ACTOR_OK;
+}
+
+/* S-31: base RGB del material texturizado en los bytes +0x0C..+0x0E del
+ * registro de 16 B. Valida los 16 B aunque solo devuelva 3: el byte +0x0F
+ * forma parte del registro medido (0x34 en 0x34808080). */
+gex_actor_status gex_actor_read_uv_base(const uint8_t *image,
+                                        size_t image_size,
+                                        const gex_actor_polygon *poly,
+                                        uint8_t rgb[3])
+{
+    if (image == NULL || poly == NULL || rgb == NULL) {
+        return GEX_ACTOR_ERR_ARG;
+    }
+    if (!actor_in_range(image_size, poly->uv_ptr,
+                        GEX_ACTOR_UV_BASE_SIZE)) {
+        return GEX_ACTOR_ERR_RANGE;
+    }
+    rgb[0] = image[poly->uv_ptr + 0x0Cu];
+    rgb[1] = image[poly->uv_ptr + 0x0Du];
+    rgb[2] = image[poly->uv_ptr + 0x0Eu];
     return GEX_ACTOR_OK;
 }
 

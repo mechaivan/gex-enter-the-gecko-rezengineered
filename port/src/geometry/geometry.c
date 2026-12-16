@@ -110,7 +110,15 @@ static void vertex_from_triangle(gex_vertex *v, const gex_emit_triangle *tri,
     v->x = (float)tri->x[corner];
     v->y = (float)tri->y[corner];
     v->z = (float)tri->z[corner];
-    v->color = color_to_vertex(tri->color[corner]);
+    if (tri->flags & GEX_EMIT_F_VERTEX_LIT) {
+        /* S-31: la ruta iluminada del anfitrion ya entrega el color final
+         * por vertice en tri->color[corner]; la tabla min(2c,255) es para la
+         * ruta antigua (nivel y actores no anfitriones). El alfa se conserva
+         * igual que en la rama con tabla. */
+        v->color = tri->color[corner];
+    } else {
+        v->color = color_to_vertex(tri->color[corner]);
+    }
     /* Normalización exacta y reversible: round(u * 256) == byte original.
      *
      * El divisor es 256 y no 255 por el motivo del módulo 4C: el espacio de

@@ -111,6 +111,24 @@ static void test_tvmenu(const uint8_t *image, size_t size)
     CHECK_EQ_I(xyz[1], 199);
     CHECK_EQ_I(xyz[2], 0);
 
+    /* S-31: el byte +6 del vertice es el indice de normal Q12. tvmenu__
+     * no tiene tabla de normales propia, pero el byte esta en el registro. */
+    {
+        uint8_t ni = 0xFFu;
+        CHECK(gex_actor_vertex_normal(image, size, &model, 0, &ni) ==
+              GEX_ACTOR_OK);
+        CHECK_EQ_U(ni, 168u);
+        CHECK(gex_actor_vertex_normal(image, size, &model, 7, &ni) ==
+              GEX_ACTOR_OK);
+        CHECK_EQ_U(ni, 227u);
+        CHECK(gex_actor_vertex_normal(image, size, &model, 8, &ni) ==
+              GEX_ACTOR_ERR_RANGE);
+        CHECK(gex_actor_vertex_normal(image, size, &model, 0, NULL) ==
+              GEX_ACTOR_ERR_ARG);
+        CHECK(gex_actor_vertex_normal(NULL, size, &model, 0, &ni) ==
+              GEX_ACTOR_ERR_ARG);
+    }
+
     CHECK(gex_actor_read_subpart(image, size, &model, 0, &sub) == GEX_ACTOR_OK);
     CHECK_EQ_I(sub.last_polygon, 11);
     CHECK_EQ_I(sub.first_vertex, 0);
@@ -124,6 +142,21 @@ static void test_tvmenu(const uint8_t *image, size_t size)
         }
     }
     CHECK(textured == 0);
+
+    /* S-31: un poligono plano no tiene registro UV de 16 B; su "uv_ptr"
+     * 0x20800080 es el centinela fuera de la imagen. */
+    CHECK(gex_actor_read_polygon(image, size, &model, 0, &poly) ==
+          GEX_ACTOR_OK);
+    {
+        uint8_t rgb[3] = {1u, 2u, 3u};
+        CHECK(gex_actor_read_uv_base(image, size, &poly, rgb) ==
+              GEX_ACTOR_ERR_RANGE);
+        CHECK_EQ_U(rgb[0], 1u);
+        CHECK(gex_actor_read_uv_base(image, size, NULL, rgb) ==
+              GEX_ACTOR_ERR_ARG);
+        CHECK(gex_actor_read_uv_base(image, size, &poly, NULL) ==
+              GEX_ACTOR_ERR_ARG);
+    }
 
     /* Fuera de rango: no se inventa nada. */
     CHECK(gex_actor_model_read(image, size, &cls, 1, &model) ==
@@ -165,6 +198,22 @@ static void test_tvbutn(const uint8_t *image, size_t size)
     CHECK_EQ_U(poly.vtx[2], 2);
     CHECK_EQ_U(poly.flags, 0xFFF);
     CHECK(gex_actor_polygon_textured(image, size, &poly) == 1);
+    /* S-31: indice de normal del vertice y base RGB del registro UV. */
+    {
+        uint8_t ni = 0;
+        uint8_t rgb[3] = {0, 0, 0};
+        CHECK(gex_actor_vertex_normal(image, size, &model, 0, &ni) ==
+              GEX_ACTOR_OK);
+        CHECK_EQ_U(ni, 93u);
+        CHECK(gex_actor_vertex_normal(image, size, &model, 3, &ni) ==
+              GEX_ACTOR_OK);
+        CHECK_EQ_U(ni, 93u);
+        CHECK(gex_actor_read_uv_base(image, size, &poly, rgb) ==
+              GEX_ACTOR_OK);
+        CHECK_EQ_U(rgb[0], 128u);
+        CHECK_EQ_U(rgb[1], 128u);
+        CHECK_EQ_U(rgb[2], 128u);
+    }
     CHECK(gex_actor_read_uv(image, size, &poly, &uv) == GEX_ACTOR_OK);
     CHECK_EQ_U(uv.texture, 600);
     CHECK_EQ_I(uv.layer, 0);

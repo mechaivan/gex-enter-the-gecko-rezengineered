@@ -29,7 +29,7 @@
  *   modelo +0x20  tabla de normales (offset; 0 = sin normales)
  *   modelo +0x24  radio (uint32)
  *
- *   vértice  = 12 B: { int16 x, y, z, shade, 0, 0 }
+ *   vértice  = 12 B: { int16 x, y, z; uint8 normal; uint8 reserved[5] }
  *   polígono = 12 B: { uint16 i0, i1, i2, uint16 flags, uint32 uv_ptr }
  *   subparte = 24 B: { int16 +0x00..+0x05 (sin usar por el emisor),
  *                      int16 +0x06 último polígono,
@@ -43,6 +43,13 @@
  * El registro UV del polígono de actor es el mismo de 12 B que ya documenta
  * `gex/emit.h`: tres grupos `{ u8 u, u8 v, u16 texture }`, con
  * `texture = word[+6] & 0x3FFF` y `layer = int8[+0x0B]`.
+ *
+ * S-31: el vertice de 12 B lleva en +6 el indice de la normal Q12 (tabla de
+ * 244 entradas, gex/actor_light.h); +7..+11 son cero en el anfitrion medido.
+ * En los poligonos texturizados, el registro UV continua con 4 B mas:
+ * +0x0C..+0x0E son el color base RGB del material (0x34808080 en el
+ * anfitrion de MAP7) y +0x0F es relleno. `gex_actor_read_uv` conserva sus
+ * 12 B; la base se lee con `gex_actor_read_uv_base`, que valida 16 B.
  *
  * Portable C11: sin Windows, sin D3D11, sin Win32.
  */
@@ -64,6 +71,7 @@ extern "C" {
 #define GEX_ACTOR_SUBPART_SIZE     24u
 #define GEX_ACTOR_MODEL_SIZE       0x30u
 #define GEX_ACTOR_UV_SIZE          12u
+#define GEX_ACTOR_UV_BASE_SIZE     16u /* registro UV + base RGB en +0x0C */
 
 typedef enum gex_actor_status {
     GEX_ACTOR_OK = 0,
@@ -159,6 +167,18 @@ gex_actor_status gex_actor_vertex(const uint8_t *image, size_t image_size,
                                   const gex_actor_model *model, uint32_t index,
                                   int16_t xyz[3]);
 
+/*
+ * S-31: indice de la normal Q12 del vertice `index` (byte +6 del registro
+ * de 12 B). Valida el registro completo contra la imagen antes de leerlo.
+ * El significado de 0..243 esta en gex/actor_light.h; este lector no conoce
+ * la tabla ni transforma la normal.
+ */
+gex_actor_status gex_actor_vertex_normal(const uint8_t *image,
+                                         size_t image_size,
+                                         const gex_actor_model *model,
+                                         uint32_t index,
+                                         uint8_t *normal_index);
+
 /* Polígono `index` del modelo. */
 gex_actor_status gex_actor_read_polygon(const uint8_t *image, size_t image_size,
                                    const gex_actor_model *model, uint32_t index,
@@ -172,6 +192,17 @@ gex_actor_status gex_actor_read_subpart(const uint8_t *image, size_t image_size,
 /* Registro UV del polígono `poly`. */
 gex_actor_status gex_actor_read_uv(const uint8_t *image, size_t image_size,
                               const gex_actor_polygon *poly, gex_actor_uv *out);
+
+/*
+ * S-31: color base RGB del material texturizado, bytes +0x0C..+0x0E del
+ * registro de 16 B que empieza en `poly->uv_ptr` (byte 0 = R, 1 = G, 2 = B).
+ * Valida los 16 B contra la imagen; si el poligono no es texturizado o el
+ * registro no cabe, devuelve GEX_ACTOR_ERR_RANGE.
+ */
+gex_actor_status gex_actor_read_uv_base(const uint8_t *image,
+                                        size_t image_size,
+                                        const gex_actor_polygon *poly,
+                                        uint8_t rgb[3]);
 
 /*
  * ¿El polígono tiene un registro UV utilizable? El panel del televisor

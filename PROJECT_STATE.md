@@ -8,7 +8,55 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-15 (S-30: captura **dinámica** de la iluminación del anfitrión `tuxgex2_` con el original en marcha. En la misma sesión se traza el nodo `(2850,175,22)` en `0x45FAE0` y el sombreado por triángulo `0x46ACD0`, y se leen los valores reales: `L=(-2263,3029,1570,-1567,-3449,-1555,1472,-2718,2913)`, `M=(4096,1381,4080,2377,1108,1968,1525,2746,688)`, ambiente `(80,80,80)`, atmósfera `(8,6,36)`, `fade=0`. La fórmula de S-29 reproduce el 100 % de la salida del motor (506 844/506 844 sombreados; 89 379/89 379 con color base ≠ 0). Correcciones: el ambiente real es `(80,80,80)` (no `(1856,1760,0)`) y el actor usa `imagen+0x48 = (8,6,36)` (no `(20,20,90)`, que es el paso de nivel). Piel capturada: media `(127,62,10)`, 73,0 % con R<202, vértice `(163,85,21)` frente a `(162,86,22)` medido. Veredicto A. No se implementa D2/D3. Sin cambios de porcentaje)
+**Last updated:** 2026-12-16 (S-31: implementación D2/D3 en la ruta del anfitrión `tuxgex2_`: iluminación Q12 entera y color por vértice con la fórmula de S-29/S-30, normales crudas del byte `+6` en la tabla `0x558800` de 244 entradas (166 índices distintos en 334 vértices), luces/matriz reconstruidas de `imagen+0x748` con rotación por la pose 0 y luz adjunta, ambiente `(80,80,80)`, atmósfera del actor `(8,6,36)` y `fade=0`; tres colores independientes por triángulo y bypass de `min(2c,255)` con `GEX_EMIT_F_VERTEX_LIT`; solo cambia el anfitrión, farolas/antorchas/OVNI/nivel intactos; suite completa en 31 bloques, 219 150 comprobaciones y 0 fallos; capturas DX11 reales 960×540 del fotograma 428/429 y evidencias locales en `%TEMP%\s31\`; la fidelidad visual NO se declara aceptada hasta revisión del usuario. Sin cambios de porcentaje)
+
+### S-31: implementación D2/D3 — iluminación Q12 y color por vértice del anfitrión `tuxgex2_` (2026-12-16, renderer)
+
+Detalle completo en
+[`docs/reports/scene/S31_VERTEX_LIGHTING_IMPLEMENTATION.md`](docs/reports/scene/S31_VERTEX_LIGHTING_IMPLEMENTATION.md).
+
+**Qué se hizo.** Se implementan en el port la iluminación Q12 por vértice y el
+color por vértice del anfitrión `tuxgex2_` (D2/D3), solo en su ruta; farolas,
+antorchas, OVNI y nivel conservan la emisión anterior. La fórmula es la de S-29
+confirmada por S-30: `d_k = max(0, sar12(L_k·n))`, `i_c = min(0x1000, amb_c +
+sar12(Σ M[c][k]·d_k))`, `lit_c = sar12(base_c·i_c)` y mezcla de atmósfera por
+`fade` (0 en el fotograma 428), todo entero y sin transformar las normales.
+
+**Datos y reconstrucción.** La normal es el byte `+6` del vértice de 12 B
+indexando la tabla de 244 normales Q12 `0x558800` (FNV-1a `0x67AED074`); el
+anfitrión usa 166 índices distintos sobre 334 vértices, máximo 241. La luz se
+reconstruye de `imagen+0x748` (registro 0), con la traspuesta de la matriz de la
+pose 0 y la rama de luz adjunta (`node+0xA0 != 0`, estado capturado en S-30);
+el ambiente es `(80,80,80)` y la atmósfera del paso de actores `imagen+0x48 =
+(8,6,36)`. Sin luz válida no se inventan datos: el anfitrión conserva la ruta
+antigua.
+
+**Color base.** Planos: `payload` crudo `0x00BBGGRR` (225,186,31 en la piel) sin
+dividir ni pasar por la tabla antigua. Texturados: tinte S-28 `0xFF633942`
+deshecho ×2 → `(198,114,132)`; la base real `[UV+0xC] = 0x808080` se valida
+pero no se usa como base visible (limitación declarada: la camisa original mide
+`(213,125,143)`). El resultado Q12 (tres colores independientes por triángulo)
+se copia en `geometry.c` sin `min(2c,255)` mediante el nuevo flag
+`GEX_EMIT_F_VERTEX_LIT 0x20u`; el alfa se conserva.
+
+**Pruebas.** `port/build.ps1 test`: 31 bloques, 219 150 comprobaciones, 0
+fallos (`test_actor_light` 1 577, `test_actor_scene` 2 676, `test_geometry`
+7 057, `test_actor` 123). Cubren las 244 normales, los 166 índices del
+anfitrión, casos de fórmula, límites, tres colores independientes, bases
+plana/texturada/tinte, ausencia de doble tabla/doble iluminación, aislamiento
+de farolas/antorchas/OVNI/nivel (642 triángulos ajenos sin flag ni tinte) y
+comparación con los valores de S-30.
+
+**Evidencias y validación.** Capturas reales DX11 del port en 960×540
+(fotograma 428 y 429 con la cámara congelada en la muestra 429), galería HTML,
+ZIP, mapas de diferencias, recortes por región y muestras RGB locales en
+`%TEMP%\s31\` (no publicados): S-31 vs S-28 cambia 10 745 px solo en el
+anfitrión (bbox `x[516..620] y[197..428]`, 0 fuera); 429 vs 428 solo anima
+llamas (642 px). La fidelidad visual **no se declara aceptada** hasta revisión
+del usuario: el port queda más oscuro que el original y persisten D4 (pose y
+escala), D5, D6, el encuadre/menú y la base texturada S-28 frente a
+`0x808080`. Sin cambios de porcentaje: MAP7 10/15 = 67 %, barra principal 10 %
+(1/10); D2/D3 implementados en código, aceptación visual pendiente.
 
 ### S-30: captura dinámica de la iluminación del anfitrión `tuxgex2_` (2026-12-15, solo investigación)
 
@@ -92,6 +140,13 @@ obtenerlo: leer `0x646860`/`0x646880` en ese fotograma con el ejecutable
 original en marcha; este host no tiene traza dinámica. No se implementa nada y
 D2/D3 no se declaran resueltos. Sin cambios de porcentaje: MAP7 10/15 = 67 %,
 barra principal 10 % (1/10).
+
+> **Nota de rectificación (S-30/S-31).** El ambiente `(1856,1760,0)` y la
+> atmósfera `(20,20,90)` de esta sección quedan rectificados por S-30: el
+> ambiente real es `(80,80,80)` y el actor ve `(8,6,36)` (`imagen+0x48`), con
+> `fade = 0`. El dato dinámico que faltaba se capturó en S-30 y S-31 implementó
+> D2/D3 en la ruta del anfitrión; el registro original de S-29 se conserva en
+> `docs/reports/scene/S29_VERTEX_LIGHTING_TRACE.md` con notas de rectificación.
 
 ### S-28: corrección del tinte de la camisa del anfitrión `tuxgex2_` (2026-12-13, corrección de renderer — D1)
 

@@ -12,6 +12,20 @@ la corrección D1 de S-28 (`0xFF633942`).
 (MD5 `692B12825003417CC4A5A9D4DB13EEBE`), `C:\GEX_REZ\GEX2\LEVEL\MAP7.DFX`
 (MD5 `6417B898D14944FF0B874E085798A914`).
 
+> **Nota de rectificación (S-30/S-31, 2026-12-15/16).** Este informe se conserva
+> como registro histórico de S-29, sin borrar su texto original. S-30 capturó en
+> ejecución el valor dinámico que faltaba y corrigió dos datos estáticos: el
+> ambiente real es **`(80,80,80)`** (no `(1856,1760,0)`) y la atmósfera que ve el
+> anfitrión es **`(8,6,36)`** desde `imagen+0x48` (no `(20,20,90)` de
+> `imagen+0x40`, que es la de nivel). Valores medidos en el fotograma 428:
+> `L=(-2263,3029,1570,-1567,-3449,-1555,1472,-2718,2913)`,
+> `M=(4096,1381,4080,2377,1108,1968,1525,2746,688)`, `amb=(80,80,80)`,
+> `atm=(8,6,36)`, `fade=0`; la fórmula de §3 se verificó al 100 %
+> (506 844/506 844 sombreados). Se confirma que la tabla `min(2c,255)` de
+> `0x555158` no se aplica al actor. S-31 implementa D2/D3 en la ruta del
+> anfitrión `tuxgex2_`. Informes: `S30_RUNTIME_LIGHTING_CAPTURE.md` y
+> `S31_VERTEX_LIGHTING_IMPLEMENTATION.md`.
+
 ---
 
 ## 0. Veredicto
@@ -289,6 +303,16 @@ La atmósfera es `imagen+0x40 = 14 14 5A` = **(20, 20, 90)**, leída por
 `(36, 6, 8)` (que leía `+0x48`) era el de otra estructura y también queda
 corregido.
 
+> **Nota de rectificación (S-30/S-31).** Ambas conclusiones quedan supersedidas:
+> `FUN_00460678` lee `*(arg0+4)`, no `imagen+0x00`, y en ejecución esa
+> estructura contiene `0A 0A 0A` (no `E8 DD 00`): el ambiente real es
+> **`(80,80,80)`**. La atmósfera que ve el paso de actores es
+> `imagen+0x48 = 08 06 24` = **`(8,6,36)`** (copiada en `0x43DE0C` antes de
+> `0x471E5F`); `imagen+0x40 = (20,20,90)` es la atmósfera de nivel que
+> `0x43DE4A` restaura para el paso de nivel. `fade = 0` en el sombreado del
+> fotograma 428. Detalle en `S30_RUNTIME_LIGHTING_CAPTURE.md` §4 y en
+> `S31_VERTEX_LIGHTING_IMPLEMENTATION.md`.
+
 ---
 
 ## 7. El actor: de dónde sale su luz (y por qué no se puede fijar)
@@ -337,6 +361,14 @@ La prueba es una medición, no una hipótesis:
 - La media `(162, 86, 22)` exige `i_c = (2949, 1894, 2907)`, todos por encima
   del ambiente y por debajo de 4096: compatible con la iluminación y
   **incompatible** con la tabla.
+
+> **Nota de rectificación (S-30/S-31).** La conclusión de que el original no
+> aplica la tabla `min(2c,255)` al actor se mantiene y S-31 la materializa con
+> el flag `GEX_EMIT_F_VERTEX_LIT`. Con el ambiente real `(80,80,80)` el mínimo
+> teórico baja a `(4,3,0)` en lugar de `(101,79,0)`, lo que refuerza la prueba:
+> la captura S-30 registra 73,0 % de vértices de piel con R < 202 y mínimo
+> `(4,3,0)`. Las cifras de esta sección que usaban el ambiente `(1856,1760,0)`
+> quedan como cálculo histórico de S-29.
 
 Los colores del port y los del original, por tanto, no se comparan en el mismo
 espacio:
@@ -395,6 +427,13 @@ sobre 765 posibles) sigue siendo demasiado grande para declarar que el
 anfitrión usa `rec1`: puede ser otra normal (la media de una región incluye
 varios vértices), otra luz dinámica o el redondeo de la interpolación. Este
 resultado **no** se usa para elegir una luz; se publica como medición negativa.
+
+> **Nota de rectificación (S-30/S-31).** S-30 capturó las luces reales del
+> fotograma 428 (registro 0, luz adjunta presente) y el ambiente `(80,80,80)`;
+> la fórmula de S-29 reprodujo el 100 % de los sombreados de D.log
+> (506 844/506 844). S-31 reconstruye esos datos del `.DFX` y aplica la fórmula
+> en la ruta del anfitrión; las tablas de error estático de esta sección quedan
+> como registro del estado de S-29.
 
 Prueba de que la luz solo puede oscurecer: con `rec0`, el máximo R alcanzable
 sobre la piel es 225 (el propio base) y el mínimo 101 (ambiente). El medido,
@@ -456,6 +495,12 @@ material, no iluminación.
 | "El generador de niebla del port es aproximado" | Reproduce la LUT y la ruta analítica con los parámetros capturados. |
 | "La tabla `min(2c,255)` se aplica al actor" | El 86,1 % de los píxeles de piel medidos tienen R < 202, el mínimo que impondría la tabla con el ambiente. |
 
+> **Nota de rectificación (S-30/S-31) sobre esta tabla.** Las filas del ambiente
+> `(1856,1760,0)` y de la atmósfera `(20,20,90)` se rectifican: el ambiente real
+> es `(80,80,80)` y el actor usa `imagen+0x48 = (8,6,36)`, no la atmósfera de
+> nivel de `+0x40`. El resto de hipótesis descartadas se mantiene. S-31 añade
+> las suyas propias en `S31_VERTEX_LIGHTING_IMPLEMENTATION.md` §10.
+
 ---
 
 ## 13. Qué queda demostrado y qué queda pendiente
@@ -478,6 +523,13 @@ material, no iluminación.
 - El índice `nodo+0x4F` del anfitrión en el frame 428 y, con él, `L0..L2` y `M`.
 - Confirmar si una luz dinámica de `0x4B87xx` interviene en ese frame.
 
+> **Nota de rectificación (S-30/S-31).** El ambiente demostrado en S-30 es
+> `(80,80,80)` y la atmósfera del actor `(8,6,36)`, no los valores listados
+> arriba. El dato dinámico pendiente se capturó en S-30 (luces/matriz reales
+> del fotograma 428 con el índice `nodo+0x4F = 0`; 100 % de coincidencia de la
+> fórmula) y S-31 implementó D2/D3 en la ruta del anfitrión. Esta lista se
+> conserva como estado de S-29.
+
 ---
 
 ## 14. Próximo paso técnico
@@ -495,6 +547,13 @@ material, no iluminación.
    deja de pasar por la tabla, `0xFF633942` ya no es el valor que produce
    `(198,114,132)`), y volver a medir la camisa.
 5. D4/D5/D6 siguen fuera de alcance.
+
+> **Nota de rectificación (S-30/S-31).** Los pasos 1–3 se ejecutaron en S-30
+> (captura) y S-31 (implementación; la ruta iluminada deshace ×2 el tinte S-28
+> a `(198,114,132)` sin aplicar la tabla). El paso 4 **no** se aplicó: la base
+> real `[UV+0xC] = 0x808080` se lee y valida, pero la ruta visible conserva el
+> tinte S-28 deshecho; queda documentado como limitación en
+> `S31_VERTEX_LIGHTING_IMPLEMENTATION.md` §5.3 y §11.
 
 ---
 
