@@ -1,3 +1,56 @@
+## 2026-12-17 - 0.0.0 - S-32: auditoría de pose, iluminación y materiales del anfitrión `tuxgex2_` (solo investigación)
+
+**Objeto.** Separar las causas reales de las diferencias visuales del anfitrión
+`tuxgex2_` de MAP7 en pose/orientación/escala, iluminación y materiales, sin
+modificar el renderer. Informe completo en
+`docs/reports/scene/S32_HOST_ACTOR_POSE_LIGHTING_MATERIALS_AUDIT.md`.
+
+**Pose y escala (A).** La pose estática del port (`actor_pose_gex.h`) coincide
+40/40 con los fotogramas 410 y 443 del original, no con el 428 ni con la
+referencia `orig_ref.png`; el original anima por subpartes (matriz raíz
+constante `(-2559,3197,-3197,-2559,0,0,4096)`, `p=(2850,175,22)` en 2 841
+poses; bucle idle de 33 fotogramas con 32 poses distintas; 245 poses distintas
+y 16 segmentos no-idle en 239..3224). `orig_ref.png` es el segmento 1440–1468,
+con mejor ajuste en el fotograma 1458. `--actor-frame 1458` no anima el port
+(0 píxeles distintos frente al 428). La escala 3/4 de `actor_scene.c:454-455`
+no está justificada: original ~433 px de alto, port 3/4 329 px (−24 %), escala
+1,0 449 px (+4/+6 %). La hipótesis de matriz traspuesta queda descartada.
+
+**Iluminación (B).** En 241..3846 la luz del anfitrión es constante
+(`L=(-2263,3029,1570,-1567,-3449,-1555,1472,-2718,2913)`,
+`M=(4096,1381,4080,2377,1108,1968,1525,2746,688)`, ambiente `(80,80,80)`,
+atmósfera `(8,6,36)`, `fade=0`; solo 239 sin luz adjunta y 240 con `fade=17`).
+La fórmula Q12 de S-30/S-31 es correcta y reproduce los planos del original;
+la luz no explica la diferencia de brillo.
+
+**Materiales y color (C).** 615 polígonos (506 planos + 109 texturados): T319
+(92, casi negra) = traje/solapas/mangas; T463/T465 (5, blancas con banda/V
+negra) = camisa, cuello y pajarita; T441/T444/T446 (12) = ojos/cabeza; todos
+los texturados llevan base real `[UV+0xC] = 0x808080`. El port usa el tinte
+S-28 `(198,114,132)` y salta `min(2c,255)` con `GEX_EMIT_F_VERTEX_LIT`
+(`actor_scene.c:899`, `geometry.c:113-121`); el original aplica la tabla ×2 a
+los texturados (no a los planos). Prueba controlada base × tabla (modelo real,
+pose 1458, luz y texturas reales): camisa brillante original
+`(193,2 113,5 140,0)`; base real + tabla `(191,8 113,5 143,5)` (mejor caso;
+error L1 11,6 en la región completa); base real sin tabla `(84,6 45,2 27,3)`
+(0 píxeles con R≥120); tinte sin tabla —ruta actual del port—
+`(152,0 51,2 72,5)` frente a la captura DX11 real `(148,9 50,6 73,5)`; tinte +
+tabla `(234,5 102,6 144,1)`. El tinte S-28 compensaba a medias la falta del
+×2. Queda pendiente localizar la instrucción exacta del ×2 en los texturados
+del actor (propuesta de traza en `0x467d85..0x467dbf`/`0x46b6b1`).
+
+**Propuesta (no implementada).** P1: base real `0x808080` + tabla `min(2c,255)`
+solo en texturados del anfitrión y retirar el tinte S-28 de la base visible;
+P2: escala 1,0; P3: animación por subpartes (D4); P4: traza del mecanismo del
+×2; P5: correcciones documentales. Nada se declara resuelto hasta revisión y
+confirmación del usuario.
+
+**Evidencias y resultado.** Sin cambios de código, pruebas ni assets; sin
+cambios de porcentaje (MAP7 10/15 = 67 %, barra principal 10 % = 1/10).
+Capturas DX11 reales nuevas, comparativas lado a lado y por regiones, 2x2 de
+color, hojas de poses, galería HTML y ZIP en `%TEMP%\s32\` y
+`%TEMP%\s32_evidencias.zip` (locales, sin datos personales).
+
 ## 2026-12-16 - 0.0.0 - S-31: implementación D2/D3 — iluminación Q12 y color por vértice del anfitrión
 
 **Objeto.** Implementar en el port la iluminación Q12 por vértice y el color por

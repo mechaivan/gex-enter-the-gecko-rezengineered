@@ -8,7 +8,7 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-16 (S-31: implementación D2/D3 en la ruta del anfitrión `tuxgex2_`: iluminación Q12 entera y color por vértice con la fórmula de S-29/S-30, normales crudas del byte `+6` en la tabla `0x558800` de 244 entradas (166 índices distintos en 334 vértices), luces/matriz reconstruidas de `imagen+0x748` con rotación por la pose 0 y luz adjunta, ambiente `(80,80,80)`, atmósfera del actor `(8,6,36)` y `fade=0`; tres colores independientes por triángulo y bypass de `min(2c,255)` con `GEX_EMIT_F_VERTEX_LIT`; solo cambia el anfitrión, farolas/antorchas/OVNI/nivel intactos; suite completa en 31 bloques, 219 150 comprobaciones y 0 fallos; capturas DX11 reales 960×540 del fotograma 428/429 y evidencias locales en `%TEMP%\s31\`; la fidelidad visual NO se declara aceptada hasta revisión del usuario. Sin cambios de porcentaje)
+**Last updated:** 2026-12-17 (S-32: auditoría de solo investigación del anfitrión `tuxgex2_`; la pose estática del port, `actor_pose_gex.h`, coincide 40/40 con los fotogramas 410 y 443 del original, no con el 428, y el original anima por subpartes (bucle idle de 33 fotogramas/32 poses, 245 poses distintas en 239..3224); `orig_ref.png` corresponde al segmento 1440–1468, mejor ajuste en el fotograma 1458; la escala 3/4 de `actor_scene.c:454-455` no está justificada (original ~433 px de alto, port 3/4 329 px, escala 1,0 449 px). La luz es constante (L/M de S-30, ambiente 80, atmósfera (8,6,36), fade=0) y la fórmula Q12 de S-31 es correcta. El color de los texturados falla por dos errores independientes: base tinte S-28 (198,114,132) en lugar de la base real `[UV+0xC] = 0x808080`, y bypass de `min(2c,255)` con `GEX_EMIT_F_VERTEX_LIT` cuando el original aplica la tabla ×2 a los texturados (reconstrucción con base real + tabla: camisa brillante (191,8 113,5 143,5) frente a (193,2 113,5 140,0) del original; captura real del port compatible con tinte sin tabla; los planos ya son correctos). Sin cambios de código ni de porcentajes; correcciones P1–P4 propuestas para revisión y confirmación del usuario; evidencias locales en `%TEMP%\s32\`, galería y ZIP `%TEMP%\s32_evidencias.zip`)
 
 ### S-31: implementación D2/D3 — iluminación Q12 y color por vértice del anfitrión `tuxgex2_` (2026-12-16, renderer)
 
@@ -57,6 +57,78 @@ del usuario: el port queda más oscuro que el original y persisten D4 (pose y
 escala), D5, D6, el encuadre/menú y la base texturada S-28 frente a
 `0x808080`. Sin cambios de porcentaje: MAP7 10/15 = 67 %, barra principal 10 %
 (1/10); D2/D3 implementados en código, aceptación visual pendiente.
+
+### S-32: auditoría de pose, iluminación y materiales del anfitrión `tuxgex2_` (2026-12-17, solo investigación)
+
+Detalle completo en
+[`docs/reports/scene/S32_HOST_ACTOR_POSE_LIGHTING_MATERIALS_AUDIT.md`](docs/reports/scene/S32_HOST_ACTOR_POSE_LIGHTING_MATERIALS_AUDIT.md).
+
+**Qué se hizo.** Investigación en lectura, sin modificar el renderer, la cámara,
+el BSP, el cielo, el menú ni otros actores, para separar las causas reales de
+las diferencias visuales del anfitrión `tuxgex2_` de MAP7 (pose/orientación/
+escala, iluminación y materiales/texturas). Se usó la traza de 2 841 poses del
+anfitrión en fotogramas 239..3224 (`%TEMP%\s32_probe13.log`,
+`%TEMP%\s32_poses_p12.pkl`), el modelo real de `MAP7.DFX` (334 vértices, 615
+polígonos, 40 subpartes), las texturas reales de `MAP7.VFX`, capturas DX11
+nuevas del port y una reconstrucción analítica offline con la fórmula Q12 y la
+luz real capturada.
+
+**Pose y escala (Investigación A).** La pose estática del port
+(`actor_pose_gex.h`) coincide exactamente (40/40 registros) con los fotogramas
+410 y 443 del original, no con el 428 ni con la pose de `orig_ref.png`; el
+original anima la pose por subpartes (matriz raíz constante `m=(-2559,3197,
+-3197,-2559,0,0,4096)`, `p=(2850,175,22)` en las 2 841 poses; bucle idle de 33
+fotogramas con 32 poses distintas; 245 poses distintas y 16 segmentos no-idle
+en 239..3224). La referencia original `orig_ref.png` corresponde al segmento
+1440–1468, con mejor ajuste geométrico en el fotograma 1458 (error 118,2).
+`--actor-frame 1458` no anima el port: la captura es idéntica a la del 428 (0
+píxeles distintos). La escala 3/4 de `actor_scene.c:454-455` no está
+justificada: con la misma cámara, el original mide ~433 px de alto, el port
+3/4 mide 329 px (−24 %) y a escala 1,0 proyecta 449 px (+4/+6 %). La hipótesis
+de matriz traspuesta queda descartada (`actor_scene.c:437-439` coincide con
+`0x4698b0`).
+
+**Iluminación (Investigación B).** En los fotogramas 241..3846 la luz del
+anfitrión es constante (`L=(-2263,3029,1570,-1567,-3449,-1555,1472,-2718,
+2913)`, `M=(4096,1381,4080,2377,1108,1968,1525,2746,688)`, ambiente
+`(80,80,80)`, atmósfera `(8,6,36)`, `fade=0`; solo 239 no tiene luz adjunta y
+240 tiene `fade=17`). La fórmula Q12 de S-30/S-31 es correcta: reproduce los
+colores planos del original, que ya coinciden en el port. La luz no es la causa
+de la diferencia de brillo.
+
+**Materiales y color (Investigación C).** El modelo tiene 615 polígonos (506
+planos + 109 texturados): T319 (92 pol., textura casi negra, mediana `(0,0,0)`)
+es el traje/solapas/mangas; T463/T465 (5 pol., blancas con banda/V negra) son
+camisa, cuello y pajarita, sin material aparte; T441/T444/T446 (12 pol.) son
+ojos/cabeza. Todos los texturados llevan base real `[UV+0xC] = 0x808080`. El
+port usa en su lugar el tinte S-28 `(198,114,132)` y, además, el flag
+`GEX_EMIT_F_VERTEX_LIT` (`actor_scene.c:899`, `geometry.c:113-121`) le salta la
+tabla `min(2c,255)`; el original aplica esa tabla ×2 a los texturados (no a los
+planos). La prueba controlada base × tabla (modelo real, pose 1458, luz real,
+texturas reales) da: camisa brillante original `(193,2 113,5 140,0)`, con base
+real + tabla `(191,8 113,5 143,5)` (mejor caso; error L1 11,6 en la región
+completa de camisa), con base real sin tabla `(84,6 45,2 27,3)` (0 píxeles con
+R≥120), con tinte sin tabla —ruta actual del port— `(152,0 51,2 72,5)`
+(captura DX11 real del port: `(148,9 50,6 73,5)`), con tinte + tabla `(234,5
+102,6 144,1)`. El tinte S-28 compensaba a medias la falta del ×2. Queda sin
+localizar la instrucción exacta donde nace el ×2 en los texturados del actor
+(la ley efectiva está demostrada; se propone una traza corta en
+`0x467d85..0x467dbf`/`0x46b6b1`).
+
+**Propuesta (no implementada).** P1: base real `0x808080` + tabla `min(2c,255)`
+solo en los texturados del anfitrión (p. ej. no marcar `GEX_EMIT_F_VERTEX_LIT`
+en texturados; mantenerlo en planos) y retirar el tinte S-28 de la base visible.
+P2: escala 1,0. P3: reproducción de la animación por subpartes (D4). P4: traza
+del mecanismo del ×2. P5: correcciones documentales. Ninguna corrección se
+declara resuelta hasta revisión y confirmación del usuario.
+
+**Evidencias.** Capturas DX11 reales (`port428_new`, `port429_new`,
+`port1458_new`), comparativas lado a lado y recortes de cabeza, chaqueta,
+camisa+cuello+pajarita, brazos y piernas, variantes de color, hojas de poses y
+galería HTML + ZIP en `%TEMP%\s32\` y `%TEMP%\s32_evidencias.zip` (locales, no
+publicados, sin datos personales; las reconstrucciones analíticas están
+etiquetadas como tales y no son imágenes generadas). Sin cambios de
+porcentaje: MAP7 10/15 = 67 %, barra principal 10 % (1/10).
 
 ### S-30: captura dinámica de la iluminación del anfitrión `tuxgex2_` (2026-12-15, solo investigación)
 
