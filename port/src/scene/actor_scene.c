@@ -12,6 +12,7 @@
 #include "gex/flame.h"
 #include "actor_orbit_dork.h"
 #include "actor_pose_gex.h"
+#include "actor_anim_gex.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -53,6 +54,13 @@ struct gex_actor_scene {
     /* S-31: luz Q12 del anfitrion reconstruida del registro 0 del .DFX. */
     gex_actor_light host_light;
     int        host_light_valid;
+    /* S-33: rig del anfitrion (vertices locales + subparte duena) para
+     * reproducir los clips originales por subpartes en cada emision. */
+    int16_t   (*host_local)[3];
+    int32_t    *host_owner;
+    size_t      host_rig_vertices;
+    uint32_t    host_anim_frame;
+    int         host_anim_valid;
 };
 
 /*
@@ -73,15 +81,11 @@ static const int32_t kTorchPosition[2][3] = {
     { 4098,  -284, 384},    /* registro 0x8F5C, yaw -2042 */
 };
 
-/* Tinte medido de los poligonos TEXTURADOS del anfitrion (S-19): la camisa
- * del .VFX es blanca y la referencia de PC la muestra rosa (198,114,132), o
- * sea (0.78, 0.45, 0.52) del color de la textura. `geometry.c` aplica
- * min(2*c,255) a todo vertice, por eso el valor va ya dividido entre 2.
- *
- * S-28: la constante estaba mal transcrita. Se escribio `0xFF636942`, cuyos
- * bytes son (0x63,0x69,0x42) y daban (198,210,132) (verde claro) al pasar la
- * tabla. Los valores ya divididos entre 2 son 198/2=0x63, 114/2=0x39 y
- * 132/2=0x42, asi que la constante correcta es `0xFF633942`. */
+/* S-28: tinte historico de los poligonos TEXTURADOS del anfitrion. La
+ * constante estaba mal transcrita y se corrigio a `0xFF633942`. S-33 (a partir
+ * de S-32) demuestra que el original NO aplica ese tinte: usa la base real
+ * [UV+0xC] = 0x808080 y la tabla min(2c,255). Se conserva solo como
+ * referencia historica; ya no se aplica al anfitrion. */
 #define GEX_ACTOR_HOST_TINT 0xFF633942u /* (0x63,0x39,0x42) x2 = (198,114,132) */
 #define GEX_ACTOR_NO_TINT   0xFFFFFFFFu
 
@@ -116,12 +120,6 @@ static uint32_t actor_payload_color(uint32_t payload)
 }
 
 /* S-31: bases RGB de la ruta iluminada del anfitrion. */
-static uint8_t actor_double_clamp(uint32_t c)
-{
-    uint32_t v = c * 2u;
-    return (uint8_t)(v > 255u ? 255u : v);
-}
-
 /* Poligono plano: payload crudo 0x00BBGGRR (byte 0 = R, 1 = G, 2 = B), sin
  * dividir entre 2 y sin pasar por la tabla min(2c,255): la iluminacion Q12
  * recibe el color base real del motor. */
@@ -130,16 +128,6 @@ static void actor_host_flat_base(uint32_t payload, uint8_t rgb[3])
     rgb[0] = (uint8_t)(payload & 0xFFu);
     rgb[1] = (uint8_t)((payload >> 8) & 0xFFu);
     rgb[2] = (uint8_t)((payload >> 16) & 0xFFu);
-}
-
-/* Texturizado: GEX_ACTOR_HOST_TINT esta predividido entre 2 para la tabla
- * antigua; en la ruta iluminada (que salta la tabla) se deshace esa
- * predision: (0x63,0x39,0x42) * 2 = (198,114,132) = 0xFFC67284. */
-static void actor_host_tint_base(uint32_t tint, uint8_t rgb[3])
-{
-    rgb[0] = actor_double_clamp((tint >> 16) & 0xFFu);
-    rgb[1] = actor_double_clamp((tint >> 8) & 0xFFu);
-    rgb[2] = actor_double_clamp(tint & 0xFFu);
 }
 
 static uint32_t actor_argb(const uint8_t rgb[3])
@@ -157,9 +145,8 @@ uint32_t gex_actor_scene_test_payload_color(uint32_t payload)
 }
 #endif
 
-/* Ancla del anfitrion: origen de la pose medida (registro 0). Es el pie del
- * actor en el mundo y el punto que NO se mueve al aplicar la escala 3/4. */
-static const int32_t kAnchor[3] = { 2850, 175, 22 };
+/* S-33: el ancla (2850,175,22) es el origen de la pose medida (registro 0),
+ * el pie del actor. La escala 3/4 de S-19 queda retirada. */
 
 /*
  * Ancla del anfitrion (S-19). La pose medida (actor_pose_gex.h) se trazó sobre
@@ -200,6 +187,421 @@ static int32_t actor_clamp16(int32_t v)
     }
     return v;
 }
+
+/* ------------------------------------------------------------------ */
+/* S-33: reproductor original de clips del anfitrion                   */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Reproduce la matematica medida en el ejecutable original (0x46fe16 y
+ * helpers 0x46d6cc/0x46cd38/0x46c3a4/0x46ba10/0x4698b0/0x46999c/0x46d75f):
+ *
+ *  - rotacion local: Rx(e0) * Ry(e1) * Rz(e2) con la tabla de seno real
+ *    (0x646c20, 1025 int16, 0x1000 = 360 grados), cada producto Q12 con
+ *    sar 12 (redondeo hacia -infinito) y resultado envuelto a int16;
+ *  - escala local: columnas multiplicadas por s[c] con sar 12 (floor) y
+ *    envuelta a int16;
+ *  - jerarquia: Mw[i] = Mw[padre] * L[i] (raiz: rootM * L[i]);
+ *    Pw[i] = Pw[padre] + sar12(Mw[padre] * t_local[i]) (raiz: rootP + ...);
+ *  - vertex final: world = sar12(Mw[sub] * local) + Pw[sub].
+ *
+ * Validado fuera del port contra 66/66 poses idle capturadas (claves
+ * 393..458) y contra las 2841 poses capturadas de S-32. El redondeo floor
+ * (sar 12) es el que reproduce exactamente el clip 7 (52/52) con sus
+ * canales de escala activos.
+ */
+
+static int32_t host_anim_wrap16(int32_t v)
+{
+    uint32_t u = (uint32_t)v & 0xFFFFu;
+    return (u >= 0x8000u) ? (int32_t)u - 0x10000 : (int32_t)u;
+}
+
+static int16_t host_anim_sin(int32_t angle)
+{
+    int32_t a = angle & 0xFFF;
+
+    if (a < 0x400) {
+        return gex_actor_anim_sin[a];
+    }
+    if (a < 0x800) {
+        return gex_actor_anim_sin[0x800 - a];
+    }
+    if (a < 0xC00) {
+        return (int16_t)-gex_actor_anim_sin[a - 0x800];
+    }
+    return (int16_t)-gex_actor_anim_sin[0x1000 - a];
+}
+
+static int16_t host_anim_cos(int32_t angle)
+{
+    return host_anim_sin(angle + 0x400);
+}
+
+/* Producto 3x3 Q12 con sar 12 y resultado envuelto a int16 (0x4698b0). */
+static void host_anim_mul(const int32_t a[3][3], const int32_t b[3][3],
+                          int32_t out[3][3])
+{
+    int i, j;
+
+    for (i = 0; i < 3; i++) {
+        for (j = 0; j < 3; j++) {
+            int32_t v = a[i][0] * b[0][j] + a[i][1] * b[1][j] +
+                        a[i][2] * b[2][j];
+            out[i][j] = host_anim_wrap16(actor_sar12(v));
+        }
+    }
+}
+
+/* Identidad + Rz(e2) + Ry(e1) + Rx(e0), en el orden exacto de 0x46d6cc. */
+static void host_anim_euler(int32_t e0, int32_t e1, int32_t e2,
+                            int32_t out[3][3])
+{
+    int32_t m[3][3] = {
+        {4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}
+    };
+    int32_t r[3][3];
+    int32_t tmp[3][3];
+    int32_t s, c;
+
+    /* Rz(e2): [[c,-s,0],[s,c,0],[0,0,4096]] */
+    s = host_anim_sin(e2);
+    c = host_anim_cos(e2);
+    r[0][0] = c;     r[0][1] = -s;    r[0][2] = 0;
+    r[1][0] = s;     r[1][1] = c;     r[1][2] = 0;
+    r[2][0] = 0;     r[2][1] = 0;     r[2][2] = 4096;
+    host_anim_mul(r, m, tmp);
+    memcpy(m, tmp, sizeof(m));
+
+    /* Ry(e1): [[c,0,s],[0,4096,0],[-s,0,c]] */
+    s = host_anim_sin(e1);
+    c = host_anim_cos(e1);
+    r[0][0] = c;     r[0][1] = 0;     r[0][2] = s;
+    r[1][0] = 0;     r[1][1] = 4096;  r[1][2] = 0;
+    r[2][0] = -s;    r[2][1] = 0;     r[2][2] = c;
+    host_anim_mul(r, m, tmp);
+    memcpy(m, tmp, sizeof(m));
+
+    /* Rx(e0): [[4096,0,0],[0,c,-s],[0,s,c]] */
+    s = host_anim_sin(e0);
+    c = host_anim_cos(e0);
+    r[0][0] = 4096;  r[0][1] = 0;     r[0][2] = 0;
+    r[1][0] = 0;     r[1][1] = c;     r[1][2] = -s;
+    r[2][0] = 0;     r[2][1] = s;     r[2][2] = c;
+    host_anim_mul(r, m, tmp);
+    memcpy(out, tmp, sizeof(tmp));
+}
+
+static const gex_actor_anim_clip *host_anim_clip(uint32_t slot)
+{
+    uint32_t i;
+
+    for (i = 0; i < GEX_ACTOR_ANIM_HOST_CLIP_COUNT; i++) {
+        if (gex_actor_anim_host_clips[i].slot == slot) {
+            return &gex_actor_anim_host_clips[i];
+        }
+    }
+    return NULL;
+}
+
+/*
+ * Planificacion original: BP 0..3224 de la tabla medida; a partir de 3225 no
+ * hay captura y se repite el bucle idle del clip 0 (33 ticks: frames 0..31 y
+ * 31), el mismo patron observado en 544..708. Ver actor_anim_gex.h.
+ */
+static void host_anim_schedule(uint32_t frame, uint32_t *slot,
+                               uint32_t *clip_frame)
+{
+    if (frame < GEX_ACTOR_ANIM_HOST_SCHEDULE_LEN) {
+        uint32_t code = gex_actor_anim_host_schedule[frame];
+        *slot = code >> 8;
+        *clip_frame = code & 0xFFu;
+        return;
+    }
+    *slot = 0u;
+    {
+        uint32_t t = (frame - 544u) % 33u;
+        *clip_frame = (t >= 31u) ? 31u : t;
+    }
+}
+
+/* Escribe la pose de mundo de las 40 subpartes para el fotograma BP dado. */
+static int host_anim_play(uint32_t frame,
+                          gex_actor_pose_entry pose[GEX_ACTOR_ANIM_HOST_SUBPARTS])
+{
+    int32_t root_m[3][3];
+    int32_t root_p[3] = {
+        gex_actor_gex_host_pose[0].p[0],
+        gex_actor_gex_host_pose[0].p[1],
+        gex_actor_gex_host_pose[0].p[2]
+    };
+    int32_t local_m[GEX_ACTOR_ANIM_HOST_SUBPARTS][3][3];
+    int32_t mw[GEX_ACTOR_ANIM_HOST_SUBPARTS][3][3];
+    int32_t pw[GEX_ACTOR_ANIM_HOST_SUBPARTS][3];
+    uint32_t slot;
+    uint32_t clip_frame;
+    const gex_actor_anim_clip *clip;
+    uint32_t cursor;
+    uint32_t nf;
+    uint32_t i;
+    int r, c, k;
+
+    host_anim_schedule(frame, &slot, &clip_frame);
+    clip = host_anim_clip(slot);
+    if (clip == NULL || clip->frames == 0u || clip->stream == NULL) {
+        return 0;
+    }
+    nf = clip->frames;
+    if (clip_frame >= nf) {
+        clip_frame = nf - 1u;
+    }
+    cursor = clip_frame;
+    for (r = 0; r < 3; r++) {
+        for (c = 0; c < 3; c++) {
+            root_m[r][c] = gex_actor_gex_host_pose[0].m[r * 3 + c];
+        }
+    }
+
+    /* Paso 1: rotacion y escala locales, en el orden del stream. */
+    for (i = 0; i < GEX_ACTOR_ANIM_HOST_SUBPARTS; i++) {
+        uint32_t mask = clip->masks[i];
+        const int16_t *defs = &clip->defs[i * 6u];
+        int32_t scale[3] = {4096, 4096, 4096};
+
+        if ((mask & 7u) != 0u) {
+            int32_t e[3];
+            for (k = 0; k < 3; k++) {
+                if ((mask & (1u << k)) != 0u) {
+                    e[k] = clip->stream[cursor];
+                    cursor += nf;
+                } else {
+                    e[k] = defs[3 + k];
+                }
+            }
+            host_anim_euler(e[0], e[1], e[2], local_m[i]);
+        } else if (defs[3] != 0 || defs[4] != 0 || defs[5] != 0) {
+            host_anim_euler(defs[3], defs[4], defs[5], local_m[i]);
+        } else {
+            for (r = 0; r < 3; r++) {
+                for (c = 0; c < 3; c++) {
+                    local_m[i][r][c] = (r == c) ? 4096 : 0;
+                }
+            }
+        }
+        if ((mask & 0x1C0u) != 0u) {
+            for (k = 0; k < 3; k++) {
+                if ((mask & (0x40u << k)) != 0u) {
+                    scale[k] = clip->stream[cursor];
+                    cursor += nf;
+                }
+            }
+        }
+        if (scale[0] != 4096 || scale[1] != 4096 || scale[2] != 4096) {
+            for (r = 0; r < 3; r++) {
+                for (c = 0; c < 3; c++) {
+                    local_m[i][r][c] = host_anim_wrap16(
+                        actor_sar12(local_m[i][r][c] * scale[c]));
+                }
+            }
+        }
+    }
+    for (i = 0; i < GEX_ACTOR_ANIM_HOST_SUBPARTS; i++) {
+        int32_t parent = gex_actor_anim_host_parent[i];
+        if (parent < 0) {
+            host_anim_mul(root_m, local_m[i], mw[i]);
+        } else {
+            host_anim_mul(mw[parent], local_m[i], mw[i]);
+        }
+    }
+
+    /* Paso 2: traslaciones (mismo cursor, a continuacion de rot+escala). */
+    for (i = 0; i < GEX_ACTOR_ANIM_HOST_SUBPARTS; i++) {
+        uint32_t mask = clip->masks[i];
+        const int16_t *defs = &clip->defs[i * 6u];
+        int32_t t[3];
+        int32_t parent = gex_actor_anim_host_parent[i];
+        const int32_t (*mp)[3] = (parent < 0) ? root_m : mw[parent];
+        const int32_t *pp = (parent < 0) ? root_p : pw[parent];
+
+        if ((mask & 0x38u) != 0u) {
+            for (k = 0; k < 3; k++) {
+                if ((mask & (0x8u << k)) != 0u) {
+                    t[k] = clip->stream[cursor];
+                    cursor += nf;
+                } else {
+                    t[k] = defs[k];
+                }
+            }
+        } else {
+            t[0] = defs[0];
+            t[1] = defs[1];
+            t[2] = defs[2];
+        }
+        for (r = 0; r < 3; r++) {
+            int32_t acc = mp[r][0] * t[0] + mp[r][1] * t[1] +
+                          mp[r][2] * t[2];
+            pw[i][r] = pp[r] + actor_sar12(acc);
+        }
+    }
+
+    for (i = 0; i < GEX_ACTOR_ANIM_HOST_SUBPARTS; i++) {
+        for (r = 0; r < 3; r++) {
+            for (c = 0; c < 3; c++) {
+                pose[i].m[r * 3 + c] = (int16_t)mw[i][r][c];
+            }
+            pose[i].p[r] = pw[i][r];
+        }
+    }
+    return 1;
+}
+
+/* Actualiza los vertices de mundo del anfitrion (cachea el ultimo BP). */
+static int host_anim_apply(gex_actor_scene *scene, uint32_t frame)
+{
+    gex_actor_pose_entry pose[GEX_ACTOR_ANIM_HOST_SUBPARTS];
+    size_t v;
+
+    if (scene->host_anim_valid && scene->host_anim_frame == frame) {
+        return 1;
+    }
+    if (scene->host_local == NULL || scene->host_owner == NULL ||
+        scene->host_rig_vertices != scene->host.vcount) {
+        return 0;
+    }
+    if (!host_anim_play(frame, pose)) {
+        return 0;
+    }
+    for (v = 0; v < scene->host_rig_vertices; v++) {
+        int32_t sub = scene->host_owner[v];
+        const gex_actor_pose_entry *e;
+        const int16_t *local;
+        int k;
+
+        if (sub < 0 || sub >= (int32_t)GEX_ACTOR_ANIM_HOST_SUBPARTS) {
+            return 0;
+        }
+        e = &pose[sub];
+        local = scene->host_local[v];
+        for (k = 0; k < 3; k++) {
+            int32_t acc = (int32_t)e->m[k * 3 + 0] * local[0] +
+                          (int32_t)e->m[k * 3 + 1] * local[1] +
+                          (int32_t)e->m[k * 3 + 2] * local[2];
+            int32_t world = actor_sar12(acc) + e->p[k];
+            scene->host.verts[v][k] = (int16_t)actor_clamp16(world);
+        }
+    }
+    scene->host_anim_frame = frame;
+    scene->host_anim_valid = 1;
+    return 1;
+}
+
+/* Lee los vertices locales y la subparte duena del modelo tuxgex2_. */
+static int host_load_rig(gex_actor_scene *scene, const uint8_t *image,
+                         size_t image_size)
+{
+    gex_actor_class cls;
+    gex_actor_model model;
+    int16_t (*local)[3];
+    int32_t *owner;
+    size_t i;
+    int32_t sub;
+
+    if (gex_actor_class_find(image, image_size, "tuxgex2_", &cls) !=
+        GEX_ACTOR_OK) {
+        return 0;
+    }
+    if (gex_actor_model_read(image, image_size, &cls, 0, &model) !=
+        GEX_ACTOR_OK) {
+        return 0;
+    }
+    if (model.vertex_count != scene->host.vcount ||
+        model.subpart_count != GEX_ACTOR_ANIM_HOST_SUBPARTS) {
+        return 0;
+    }
+    local = (int16_t (*)[3])malloc((size_t)model.vertex_count *
+                                   sizeof(*local));
+    owner = (int32_t *)malloc((size_t)model.vertex_count * sizeof(*owner));
+    if (local == NULL || owner == NULL) {
+        free(local);
+        free(owner);
+        return 0;
+    }
+    for (i = 0; i < model.vertex_count; i++) {
+        owner[i] = -1;
+        if (gex_actor_vertex(image, image_size, &model, i, local[i]) !=
+            GEX_ACTOR_OK) {
+            free(local);
+            free(owner);
+            return 0;
+        }
+    }
+    for (sub = 1; sub < (int32_t)model.subpart_count; sub++) {
+        gex_actor_subpart part;
+        int32_t v;
+
+        if (gex_actor_read_subpart(image, image_size, &model,
+                                   (size_t)sub, &part) != GEX_ACTOR_OK) {
+            free(local);
+            free(owner);
+            return 0;
+        }
+        if (part.first_vertex < 0 || part.last_vertex < 0) {
+            continue;
+        }
+        for (v = part.first_vertex; v <= part.last_vertex; v++) {
+            if ((uint32_t)v < model.vertex_count) {
+                owner[v] = sub;
+            }
+        }
+    }
+    for (i = 0; i < model.vertex_count; i++) {
+        if (owner[i] < 0) {
+            free(local);
+            free(owner);
+            return 0;
+        }
+    }
+    scene->host_local = local;
+    scene->host_owner = owner;
+    scene->host_rig_vertices = model.vertex_count;
+    return 1;
+}
+
+#ifdef GEX_ACTOR_SCENE_TEST
+/* Gancho de pruebas: planificacion y pose (40 x 9 int16 + 40 x 3 int32). */
+int gex_actor_scene_test_host_anim(uint32_t frame, uint16_t *slot,
+                                   uint16_t *clip_frame, int16_t *m_out,
+                                   int32_t *p_out)
+{
+    gex_actor_pose_entry pose[GEX_ACTOR_ANIM_HOST_SUBPARTS];
+    uint32_t s, f;
+    uint32_t i;
+    int k;
+
+    host_anim_schedule(frame, &s, &f);
+    if (slot != NULL) {
+        *slot = (uint16_t)s;
+    }
+    if (clip_frame != NULL) {
+        *clip_frame = (uint16_t)f;
+    }
+    if (m_out == NULL || p_out == NULL) {
+        return 1;
+    }
+    if (!host_anim_play(frame, pose)) {
+        return 0;
+    }
+    for (i = 0; i < GEX_ACTOR_ANIM_HOST_SUBPARTS; i++) {
+        for (k = 0; k < 9; k++) {
+            m_out[i * 9u + (size_t)k] = pose[i].m[k];
+        }
+        for (k = 0; k < 3; k++) {
+            p_out[i * 3u + (size_t)k] = pose[i].p[k];
+        }
+    }
+    return 1;
+}
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Orbita del OVNI                                                     */
@@ -442,18 +844,12 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
                     world[k] += bias[k];
                 }
             }
-            /* S-19: la pose trazada es la de la ESCULTURA `gex_____`, y sus
-             * pivotes incluyen la escala del objeto de la escultura, que es
-             * mayor que el esmoquin. Sin corregirlo el anfitrion salia 1,35x
-             * grande: caja 206x450 px (1024x768) frente a 148x333 de la
-             * referencia de PC. La escala medida (alto 333/450 = 0,740;
-             * ancho 148/206 = 0,718) se aplica como 3/4 sobre el ancla, que
-             * es el pie del actor, de modo que los pies no se mueven y todo
-             * lo demas baja. Ver S19_MAP7_ACTOR_FIDELITY.md. */
-            for (k = 0; k < 3; k++) {
-                world[k] = kAnchor[k] +
-                           (int32_t)(((int64_t)(world[k] - kAnchor[k]) * 3) / 4);
-            }
+            /* S-33: la escala 3/4 de S-19 no tiene respaldo en el original.
+             * S-32 midio que la pose REA a escala 1,0 da ~449 px de alto a
+             * 1024x768 frente a ~433 px del original (~+4 %), mientras que
+             * 3/4 daba 329 px (-24 %). La pose se aplica a escala real, sin
+             * correccion: los pivotes de la pose ya son los del modelo del
+             * anfitrion. */
         } else {
             int32_t local_pivot[3];
             int32_t sub = owner[i];
@@ -524,29 +920,16 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
             dst->texture = uv.texture;
             dst->mode = (uint8_t)uv.mode;
             dst->layer = uv.layer;
-            /* S-19: el original NO dibuja los texturados con color blanco.
-             * La camisa (texturas 463/465, blancas en el .VFX) sale ROSA en la
-             * referencia de PC: (198,114,132) medidos sobre 1024x768. El
-             * factor medido es (0.78, 0.45, 0.52). No es un tinte inventado:
-             * sale de dividir el color medido entre el color de la textura.
-             *
-             * LIMITE CONOCIDO: un unico factor no explica tambien los pies
-             * planos (0x309B6800 crudo (155,104,0); original (224,111,47)):
-             * el original modula cada vertice con una rampa de luz de 256
-             * entradas que no esta ni en el modelo ni en la clase; vive en el
-             * ejecutable y todavia no se ha localizado. Hasta entonces el
-             * tinte se aplica SOLO al anfitrion y solo a sus texturados. */
+            /* S-33: el original usa como base real del texturado el campo
+             * [UV+0xC] (0x808080 en los 109 texturados del anfitrion) y la
+             * tabla min(2c,255) se aplica despues de la iluminacion Q12 (ver
+             * emit_mesh: los texturados NO llevan GEX_EMIT_F_VERTEX_LIT).
+             * El tinte S-28 (198,114,132) queda retirado de la ruta visible. */
             if (host_lit) {
-                uint8_t real_base[3];
-                /* S-31: se valida la base real del original [UV+0xC]
-                 * (0x808080 en el anfitrion); la base visible conserva el
-                 * tinte S-28 deshecho, como se documenta en el informe. */
                 if (gex_actor_read_uv_base(image, image_size, &poly,
-                                           real_base) != GEX_ACTOR_OK) {
+                                           dst->base) != GEX_ACTOR_OK) {
                     return 0;
                 }
-                (void)real_base;
-                actor_host_tint_base(tint, dst->base);
                 dst->color = actor_argb(dst->base);
             } else {
                 dst->color = tint;
@@ -686,17 +1069,22 @@ gex_actor_scene *gex_actor_scene_create(const uint8_t *image,
     }
 
     /* Anfitrion: tuxgex2_ con la pose medida; el registro 0 de la pose ya
-     * trae su posicion de mundo, asi que no se aplica sesgo. */
+     * trae su posicion de mundo, asi que no se aplica sesgo. S-33: la pose
+     * medida es el fotograma 17 del clip idle 0 (poses 410/443); ademas se
+     * guarda el rig (locales + subparte duena) para animar por subpartes. */
     memset(&b, 0, sizeof(b));
     if (!builder_add_model(&b, image, image_size, "tuxgex2_", NULL, NULL,
                            gex_actor_gex_host_pose,
                            GEX_ACTOR_GEX_HOST_SUBPARTS, NULL,
-                           GEX_ACTOR_HOST_TINT,
+                           GEX_ACTOR_NO_TINT,
                            scene->host_light_valid)) {
         builder_free(&b);
         goto fail;
     }
     builder_to_mesh(&b, &scene->host);
+    if (!host_load_rig(scene, image, image_size)) {
+        goto fail;
+    }
 
     /* Lamparas: cuatro instancias de slim____. */
     memset(&b, 0, sizeof(b));
@@ -754,6 +1142,8 @@ void gex_actor_scene_destroy(gex_actor_scene *scene)
     mesh_free(&scene->lamps);
     mesh_free(&scene->torches);
     mesh_free(&scene->ufo);
+    free(scene->host_local);
+    free(scene->host_owner);
     free(scene);
 }
 
@@ -895,7 +1285,11 @@ static gex_emit_status emit_mesh(const actor_mesh *mesh,
                 tri.flags |= GEX_EMIT_F_NEAR_EMITTER;
             }
         }
-        if (light != NULL) {
+        /* S-33: los planos del anfitrion ya llevan el color final Q12 y
+         * saltan la tabla min(2c,255) (flag VERTEX_LIT). Los texturados usan
+         * la base real 0x808080 -> color Q12 y CONSERVAN la tabla, igual que
+         * el original. Lamparas, antorchas, OVNI y nivel no llevan flag. */
+        if (light != NULL && !p->textured) {
             tri.flags |= GEX_EMIT_F_VERTEX_LIT;
         }
         if (gex_emit_output_push(out, &tri) != GEX_EMIT_OK) {
@@ -924,6 +1318,12 @@ gex_emit_status gex_actor_scene_emit(gex_actor_scene *scene,
     anim = (frame >= GEX_ACTOR_SCENE_UFO_START_FRAME)
                ? frame - GEX_ACTOR_SCENE_UFO_START_FRAME
                : 0u;
+    /* S-33: el anfitrion reproduce la planificacion original de clips por
+     * subpartes para el fotograma BP pedido; el resto de actores conserva
+     * su ruta (solo `anim` mueve flipbook y orbita). */
+    if (!host_anim_apply(scene, frame)) {
+        return GEX_EMIT_ERR_ARG;
+    }
     /* S-31: solo el anfitrion usa la ruta iluminada Q12; lamparas, antorchas
      * y OVNI conservan exactamente la emision anterior. */
     st = emit_mesh(&scene->host, mat, anim, NULL,

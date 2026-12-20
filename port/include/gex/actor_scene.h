@@ -23,8 +23,11 @@
  *              trayectoria de camara de S-3).
  *
  * Limitaciones documentadas:
- *   - La pose del anfitrion es **un fotograma** del idle (el capturado). No se
- *     reproduce la interpolacion de clips de GEX.DFX.
+ *   - S-33: el anfitrion reproduce la animacion original por subpartes con los
+ *     clips idle reales de GEX.DFX y la planificacion medida en el original
+ *     (BP 0..3224; despues se repite el bucle idle del clip 0, sin captura).
+ *     La pose de `actor_pose_gex.h` es el fotograma 17 del clip 0 (BP 410 y
+ *     443). Ver docs/reports/scene/S33_HOST_ACTOR_MATERIALS_SCALE_ANIM.md.
  *   - El billboard Householder (0x470C7B) de los quads de llama no se aplica:
  *     se usan los vertices del modelo. En el encuadre del menu las antorchas
  *     quedan fuera de pantalla; se documenta como pendiente.
@@ -100,9 +103,10 @@ size_t gex_actor_scene_textures(const gex_actor_scene *scene, uint16_t *dst,
 /*
  * Emite los actores en el espacio de mundo con la matriz de emision dada.
  * `frame` es el contador de actualizaciones logicas **desde el inicio de la
- * trayectoria de camara** (el fotograma del menu es 428): avanza el flipbook
+ * trayectoria de camara** (el fotograma del menu es 428): selecciona la pose
+ * original del anfitrion (S-33, planificacion BP 0..3224), avanza el flipbook
  * de las antorchas y la orbita del OVNI. Antes de
- * GEX_ACTOR_SCENE_UFO_START_FRAME no se emite nada. `ufo` distinto de cero
+ * GEX_ACTOR_SCENE_UFO_START_FRAME no se emite el OVNI. `ufo` distinto de cero
  * permite dibujar el OVNI; el muestreo decide si en ese fotograma la captura
  * lo tenia dibujado (hueco de 14,6 s entre los dos tramos medidos). Los
  * triangulos se anaden a `out`.

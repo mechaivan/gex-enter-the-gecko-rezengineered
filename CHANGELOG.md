@@ -1,3 +1,59 @@
+## 2026-12-20 - 0.0.0 - S-33: anfitrión `tuxgex2_` — materiales texturizados originales, escala 1,0 y animación por subpartes
+
+**Objeto.** Implementar en el port las tres correcciones demostradas por S-32
+para el anfitrión `tuxgex2_` de MAP7, solo en su ruta: materiales texturizados
+originales, escala 1,0 y animación original por subpartes. Informe completo en
+`docs/reports/scene/S33_HOST_ACTOR_MATERIALS_SCALE_ANIM.md`.
+
+**Fase 1 — Materiales texturizados.** Los 109 polígonos texturados usan la base
+real `[UV+0xC] = 0x808080` (128,128,128) y conservan la tabla `min(2c,255)` tras
+la iluminación Q12; se retira el tinte S-28 `(198,114,132)` de la ruta visible
+(`actor_scene.c`: `builder_add_model`, `emit_mesh`). Los 506 planos mantienen el
+`payload` crudo `0x00BBGGRR` como base Q12 final y siguen saltando la tabla con
+`GEX_EMIT_F_VERTEX_LIT`. Captura DX11 real con la pose 17 y camisa brillante
+(R≥120): `(191,5 113,4 140,1)` frente a `(193,2 113,5 140,0)` del original y
+`(191,8 113,5 143,5)` de la reconstrucción offline de S-32; la captura anterior
+daba `(148,9 50,6 73,5)`. Queda pendiente localizar la instrucción exacta del ×2
+en el original (propuesta de traza en `0x467d85..0x467dbf`/`0x46b6b1`).
+
+**Fase 2 — Escala 1,0.** Se elimina la escala 3/4 de S-19 y su ancla `kAnchor`
+(`actor_scene.c`). La caja proyectada pasa de ~329 px de alto (−24 % frente al
+original, ~433 px) a 446–451 px (+3/+4 %); posición, orientación y resto de
+actores no cambian.
+
+**Fase 3 — Animación por subpartes.** Nuevo `port/src/scene/actor_anim_gex.h`
+(generado de `MAP7.DFX`: tabla de seno real `0x646c20`, 40 padres de
+`inst+0x1c`, 8 clips idle reales con 32/28/28/27/37/28/22/51 fotogramas y
+planificación de 3 225 entradas BP 0–3224) y reproductor en `actor_scene.c`
+(`host_anim_*`, `host_load_rig`, caché por frame) con la matemática de
+`0x46fe16`/`0x46d6cc`/`0x4698b0`/`0x46999c`/`0x46d75f`: `Rx(e0)*Ry(e1)*Rz(e2)`
+con seno real, producto Q12 con `sar 12` y wrap int16, escala de columnas con
+redondeo floor, jerarquía `Mw[i]=mul(Mw[padre],L[i])` y
+`Pw[i]=Pw[padre]+sar12(Mw[padre]*t)` con raíz constante
+`(-2559,3197,0,-3197,-2559,0,0,0,4096)`, `(2850,175,22)`. Cronología: BP 0–617
+de traza de escrituras; 618–3224 por coincidencia exacta de las 40 subpartes
+con las poses S-32 (2 607/2 607, 73 ambiguas resueltas por continuidad); BP≥3225
+repite el bucle idle del clip 0 (33 ticks) como extrapolación documentada. Se
+aclara que 459–510 es el clip 7 (idle de 51 frames), no una T-pose. El emulador
+con floor reproduce las 2 841 poses capturadas; con truncamiento el clip 7 solo
+daba 3/52.
+
+**Pruebas y validación.** `port/build.ps1 test`: 31 bloques, 219 637
+comprobaciones, 0 fallos (`test_actor_scene`: 3 163, 0 fallos; +487 sobre
+S-31), con regresiones de materiales, proyección, 28 casos de reproductor con
+hash FNV-1a 64, 410/443 == pose estática 40/40, 382 == pose 1458, emisión real
+y aislamiento (642 triángulos ajenos sin flag ni tinte). Capturas DX11 reales
+(960×540 normalizadas a 1024×768): F1/F2 y 12 de F3 que cubren los 8 slots idle
+(410, 416, 428, 429, 443, 480, 724, 850, 875, 935, 1030, 1458); F3 443 vs
+F2 428 = 0 px distintos; F3 428 vs F2 428 = 39 796 px todos dentro de la caja
+del anfitrión y 0 fuera; 428 vs 429 difiere en la pose del anfitrión y en las
+mismas llamas/antorchas; 1458 reproduce la pose de `orig_ref.png` con residual
+de fondo/encuadre y de entonación sombreada. BP 410 no dibuja el anfitrión por
+la compuerta S-18 (<414), no modificada. Galería HTML y ZIP en `%TEMP%\s33\` y
+`%TEMP%\s33_evidencias.zip` (locales, sin datos personales). La fidelidad visual
+**no se declara aceptada** hasta revisión del usuario. Sin cambios de
+porcentaje: MAP7 10/15 = 67 %, barra principal 10 % (1/10).
+
 ## 2026-12-17 - 0.0.0 - S-32: auditoría de pose, iluminación y materiales del anfitrión `tuxgex2_` (solo investigación)
 
 **Objeto.** Separar las causas reales de las diferencias visuales del anfitrión
