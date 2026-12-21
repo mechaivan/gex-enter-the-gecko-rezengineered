@@ -8,7 +8,70 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-20 (S-33: implementación en el anfitrión `tuxgex2_` de las tres correcciones de S-32: (1) los 109 polígonos texturados usan la base real `[UV+0xC] = 0x808080` y conservan la tabla `min(2c,255)` tras Q12, retirando el tinte S-28; los 506 planos mantienen payload crudo y bypass; captura DX11 real con camisa brillante `(191,5 113,4 140,1)` frente a `(193,2 113,5 140,0)` del original; (2) retirada la escala 3/4 sin respaldo, caja 446–451 px de alto (+3/+4 % sobre ~433 px del original); (3) reproductor original por subpartes con datos reales de `MAP7.DFX` (tabla de seno, 40 padres, 8 clips idle, planificación BP 0–3224 y bucle idle extrapolado desde 3225), matemática Q12 con redondeo floor, jerarquía `Mw`/`Pw` y capturas DX11 que cubren los 8 slots idle; 443 idéntico a F2 428 (0 px), 428 vs 429 solo cambia el anfitrión y las llamas, 1458 reproduce la pose de `orig_ref.png`; suite completa 31 bloques, 219 637 comprobaciones, 0 fallos; sin cambios de porcentajes; fidelidad visual pendiente de revisión del usuario; evidencias locales en `%TEMP%\s33\` y `%TEMP%\s33_evidencias.zip`)
+**Last updated:** 2026-12-21 — añadida S-34 (auditoría de integridad geométrica y reconstrucción del modelo original del anfitrión `tuxgex2_`; ver sección S-34; sin cambios de código ni porcentajes; S-33 sigue pendiente de revisión visual). **S-33 (2026-12-20):** ( implementación en el anfitrión `tuxgex2_` de las tres correcciones de S-32: (1) los 109 polígonos texturados usan la base real `[UV+0xC] = 0x808080` y conservan la tabla `min(2c,255)` tras Q12, retirando el tinte S-28; los 506 planos mantienen payload crudo y bypass; captura DX11 real con camisa brillante `(191,5 113,4 140,1)` frente a `(193,2 113,5 140,0)` del original; (2) retirada la escala 3/4 sin respaldo, caja 446–451 px de alto (+3/+4 % sobre ~433 px del original); (3) reproductor original por subpartes con datos reales de `MAP7.DFX` (tabla de seno, 40 padres, 8 clips idle, planificación BP 0–3224 y bucle idle extrapolado desde 3225), matemática Q12 con redondeo floor, jerarquía `Mw`/`Pw` y capturas DX11 que cubren los 8 slots idle; 443 idéntico a F2 428 (0 px), 428 vs 429 solo cambia el anfitrión y las llamas, 1458 reproduce la pose de `orig_ref.png`; suite completa 31 bloques, 219 637 comprobaciones, 0 fallos; sin cambios de porcentajes; fidelidad visual pendiente de revisión del usuario; evidencias locales en `%TEMP%\s33\` y `%TEMP%\s33_evidencias.zip`)
+
+### S-34: auditoría de integridad geométrica y reconstrucción del modelo original del anfitrión `tuxgex2_` (2026-12-21, solo investigación)
+
+Detalle completo en
+[`docs/reports/scene/S34_HOST_ACTOR_GEOMETRY_INTEGRITY_AUDIT.md`](docs/reports/scene/S34_HOST_ACTOR_GEOMETRY_INTEGRITY_AUDIT.md).
+
+**Qué se hizo.** Auditoría de solo lectura de la geometría original del
+anfitrión `tuxgex2_` de MAP7 (`MAP7.DFX`), de su reconstrucción en el port DX11
+y de la causa real de los defectos visuales de S-32/S-33. Sin cambios de código,
+materiales, iluminación, escala, animación, jerarquía ni porcentajes.
+
+**Veredicto de integridad.** El original está íntegro y coincide con el port:
+334 vértices, 615 polígonos (506 planos `0x05FF` + 109 texturados `0x07FF`),
+40 subpartes con partición exacta de los 334 vértices y padres coincidentes
+(39/39 + raíz), 18 registros UV (`0xD01BC..0xD044C`, todos mode 0, layer 0,
+base `0x808080`), 6 texturas (T319 92 pol., T441/T444/T446 4 cada una, T463 3,
+T465 2), 0 índices inválidos y 0 polígonos con índice repetido. Anomalías
+conservadas del original: pol. 554 y 556 de área 3D nula (v154/v155 duplicados),
+cara duplicada `(205,206,208)` en pol. 347/567 y 8 grupos de posiciones
+duplicadas. Los campos `+4=0` y `last_poly` (+6; suma 617) de subparte no los
+usa la ruta de dibujo del anfitrión; los 388 polígonos mixtos no son defecto
+porque el original transforma por vértice (`0x470f96` → `0x469e70`), igual que
+`host_load_rig`/`host_anim_apply`.
+
+**Causa real (render, no geometría).** La rama `0x471552` → `0x470f96` →
+`0x425010` del original (a) descarta caras traseras con `det2d` (`0x46b6b5`):
+emite si `det<0` y descarta si `det>=0`; en la pose 1458 emite 316 y descarta
+299 (48,6 %); y (b) ordena por buckets de profundidad
+`(z0+z1+z2)/12 + layer*2` (`0..0xBFF`, tabla de `0xC00` entradas con pares
+`(cmd,next)` y LIFO por bucket). El port emite los 615 en orden de modelo
+(`actor_scene.c` `emit_mesh`: `gex_emit_project` + `gex_emit_output_push`, sin
+`emit_gate`/`emit_backfacing`), añade los actores después de `gex_emit_sort`
+del nivel (`scene_level.c:870`) y no tiene z-buffer (`d3d11_pipeline.c`:
+`CULL_NONE`, `DepthEnable=FALSE`, `DepthWriteMask=ZERO`, `DepthFunc=ALWAYS`).
+El comentario S-19 de `scene_level.c` (“se conserva el orden del modelo”) es
+incorrecto para el anfitrión.
+
+**Simulación y métricas (pose 1458, 1024×768).** Variantes A (port: orden de
+modelo sin culling), B (solo culling), C (solo buckets), D (culling + buckets
+descendentes = emisor original), E (buckets ascendentes), F (sin culling,
+profundidad). A reproduce los defectos; D y F salen limpias; B sigue sucia
+(D−B = 5 913 px distintos) y E falla (D−E = 9 688 px): el original necesita
+culling y orden. En A, 16 000/43 308 px de silueta (36,9 %) tienen ganador
+trasero (cabeza/cuello 23,1 %, torso 34,6 %, cadera/cola 53,8 %, piernas
+54,5 %, pies 26,8 %). Región HOLE (1 977 px): original real 91,5 % rosa / 0 %
+oscuro; port real 2,4 % rosa / 95,7 % oscuro; sim A traje; sim D 100 % rosa.
+Región EXTRA (1 843 px): original 0,8 % rosa; port 32,4 % rosa; sim A 100 %
+rosa; sim D 0 %. IoU máscara rosa frente al original real: D 0,605, A 0,159,
+port real 0,259. Polígonos traseros más visibles en A: 262 (T319 sub10, 906 px;
+D muestra T463 frontal), 208 (T319 sub11, 480 px), 260 (T319 sub27, 544 px),
+596 (sub34, 470 px), 200 (sub32, 384 px), 129 (sub20, 766 px).
+
+**Evidencias locales.** `%TEMP%\s34\`: `tables_raw.txt`, `resumen_datos_s34.txt`,
+`compare_out.txt`, `defects_out.txt`, capturas reales original/port, paneles
+`s34_{full,head,chest,armhand,hip,legs,feet}.png`, `s34_panel_orders.png`,
+variantes `sim_*.png`, galería `galeria_s34.html` y ZIP
+`%TEMP%\s34_evidencias.zip`. Sin datos personales. Limitación: consumidor
+estático de la tabla de buckets no localizado; dirección descendente y LIFO
+inferidas por `0x425010` y confirmadas por simulación D vs E. Suite sin cambios
+en código: 31 bloques, 219 637 comprobaciones, 0 fallos (repetida). Sin cambios
+de porcentajes (MAP7 10/15 = 67 %, barra principal 10 % = 1/10). Diagnóstico
+pendiente de revisión/aprobación del usuario antes de autorizar una corrección;
+S-33 sigue pendiente de revisión visual.
 
 ### S-31: implementación D2/D3 — iluminación Q12 y color por vértice del anfitrión `tuxgex2_` (2026-12-16, renderer)
 

@@ -1,3 +1,47 @@
+## 2026-12-21 - 0.0.0 - S-34: auditoría de integridad geométrica y reconstrucción del modelo original del anfitrión `tuxgex2_` (solo investigación)
+
+**Objeto.** Auditoría de solo lectura sobre la integridad geométrica y la
+reconstrucción del modelo original del anfitrión `tuxgex2_` de MAP7 en el port
+DX11, y sobre la causa real de los defectos visuales de S-32/S-33. No modifica
+código, renderer, materiales, iluminación, escala, animación ni jerarquía, no
+implementa correcciones y no cambia porcentajes. Informe completo en
+`docs/reports/scene/S34_HOST_ACTOR_GEOMETRY_INTEGRITY_AUDIT.md`.
+
+**Veredicto.** La geometría original está íntegra y coincide con la que carga
+el port: 334 vértices, 615 polígonos (506 planos `0x05FF` + 109 texturados
+`0x07FF`), 40 subpartes con partición exacta de los 334 vértices y padres
+coincidentes, 18 registros UV, 6 texturas y 0 índices inválidos. Las anomalías
+presentes son las del original (polígonos 554/556 de área 3D nula, cara
+duplicada en 347/567, 8 grupos de posiciones duplicadas).
+
+**Causa real (render, no geometría).** El emisor original del anfitrión
+(`0x471552` → `0x470f96` → `0x425010`) descarta caras traseras por polígono
+(`det2d` de `0x46b6b5`: emite si `det<0`, descarta si `det>=0`; 316 emitidos y
+299 descartados de 615 en la pose 1458) y ordena por buckets de profundidad
+`(z0+z1+z2)/12 + layer*2` en una tabla de `0xC00` entradas con LIFO por bucket.
+El port emite los 615 en orden de modelo (`actor_scene.c` `emit_mesh`, sin
+`emit_gate`/`emit_backfacing`), los añade después del `gex_emit_sort` del nivel
+(`scene_level.c:870`) y su pipeline no tiene z-buffer (`CULL_NONE`,
+`DepthEnable=FALSE`, `DepthWriteMask=ZERO`, `DepthFunc=ALWAYS`). El comentario
+S-19 de `scene_level.c` sobre conservar el orden del modelo es incorrecto para
+el anfitrión.
+
+**Simulación.** Variantes A–F con la pose 1458 y la cámara de S-32: A (port)
+reproduce los defectos; D (culling + buckets descendentes = emisor original)
+sale limpia y su máscara rosa tiene IoU 0,605 con el original real frente a
+0,159 de A y 0,340 del port real con A; B (solo culling, orden de modelo) sigue
+sucia (5 913 px distintos de D) y E (buckets ascendentes) falla (9 688 px):
+hacen falta culling y orden. En A, 16 000 de 43 308 px de silueta (36,9 %)
+tienen ganador trasero; la región HOLE (1 977 px) es 91,5 % rosa en el original
+real frente a 2,4 % rosa / 95,7 % oscuro en el port real. Limitación: consumidor
+estático de la tabla de buckets no localizado; dirección descendente y LIFO
+intra-bucket inferidas por `0x425010` y confirmadas por simulación. Suite sin
+cambios en código: 31 bloques, 219 637 comprobaciones, 0 fallos. Evidencias
+locales en `%TEMP%\s34\` (galería `galeria_s34.html`) y
+`%TEMP%\s34_evidencias.zip`. Diagnóstico pendiente de revisión y aprobación del
+usuario antes de autorizar cualquier corrección; S-33 sigue pendiente de
+revisión visual.
+
 ## 2026-12-20 - 0.0.0 - S-33: anfitrión `tuxgex2_` — materiales texturizados originales, escala 1,0 y animación por subpartes
 
 **Objeto.** Implementar en el port las tres correcciones demostradas por S-32
