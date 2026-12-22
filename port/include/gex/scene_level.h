@@ -340,8 +340,9 @@ gex_scene_status gex_scene_level_add_menu(gex_scene_level *scene, int selected);
  * que necesitan los actores (incluidos los cinco fotogramas de cada llama).
  *
  * `gex_scene_level_add_actors` sustituye el sufijo de actores de la emision
- * actual (los actores se dibujan despues del nivel y del menu, sin z-buffer)
- * y reconstruye la geometria. `frame` cuenta actualizaciones desde que
+ * actual (los actores se dibujan despues del nivel y del menu, sin z-buffer;
+ * el anfitrion se ordena internamente con su ruta de buckets S-35) y
+ * reconstruye la geometria. `frame` cuenta actualizaciones desde que
  * aparecio el menu y `ufo` permite dibujar el OVNI; el muestreo medido
  * decide si en ese fotograma estaba visible.
  *
@@ -357,6 +358,18 @@ gex_scene_status gex_scene_level_add_actors(gex_scene_level *scene,
                                             uint32_t frame, int ufo);
 gex_scene_status gex_scene_level_actors_tick(gex_scene_level *scene,
                                              uint32_t frame);
+
+/*
+ * S-35: variante de emision del anfitrion (ver gex_actor_host_mode). La
+ * normal es GEX_ACTOR_HOST_MODE_D (culling + buckets descendentes LIFO);
+ * A, B y C son variantes de diagnostico para comparar capturas. Debe
+ * llamarse con la capa de actores ya creada; el cambio se aplica en la
+ * siguiente emision de actores (tick o paso de trayectoria).
+ */
+gex_scene_status gex_scene_level_set_actor_host_mode(
+    gex_scene_level *scene, gex_actor_host_mode mode);
+gex_actor_host_mode gex_scene_level_actor_host_mode(
+    const gex_scene_level *scene);
 
 /*
  * Declara qué texturas del `.VFX` del nivel tienen formato ARGB_4444 (S-7).

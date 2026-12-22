@@ -9,12 +9,16 @@
  *      orbita.
  *   2. El reloj: antes del fotograma 414 (primera muestra dibujada por el
  *      trazador) no se emite ningun triangulo de actor; en el 414 aparecen
- *      los 1257 y el OVNI queda visible.
+ *      los actores y el OVNI queda visible. S-35: con la variante normal D
+ *      el anfitrion descarta caras traseras y degeneradas (296 emitidos +
+ *      642 del resto = 938 en el 414; 327 + 642 = 969 en el 428).
  *   3. El ancla reconstruida del anfitrion: tras el menu (fotograma 428) sus
  *      triangulos proyectados tienen los pies en y ~= 364 y cubren x ~= 480,
- *      el ancla medida sobre la referencia.
+ *      el ancla medida sobre la referencia (se comprueba en la variante A,
+ *      que conserva los 615 poligonos en orden de modelo).
  *   4. El hueco medido del OVNI: en el fotograma 704 (fin del primer tramo)
- *      el OVNI no se emite y quedan 1071 triangulos.
+ *      el OVNI no se emite y quedan 380 lamparas + 76 antorchas + los
+ *      triangulos frontales del anfitrion (334 en D, 790 en total).
  *   5. El flipbook de las antorchas: con una camara que mira a la antorcha,
  *      el fotograma 414 usa las texturas 565 y 570 y el 415 las 566 y 571.
  *   6. S-33: el reproductor original de clips del anfitrion: planificacion
@@ -22,6 +26,13 @@
  *      pose estatica medida = clip 0 frame 17; 428 = clip 0 frame 2; 382 =
  *      clip 1 frame 18 = pose de orig_ref.png), raiz constante, cache y
  *      aislamiento de lamparas/antorchas/OVNI.
+ *   7. S-35: emision del anfitrion con culling de caras traseras (det2d >= 0
+ *      descarta) y buckets de profundidad (z0+z1+z2)/12 + layer*2 en una
+ *      tabla de 0xC00, LIFO y descendente. Variantes A-D, recuentos de la
+ *      pose 1458 (315 emitidos / 300 descartados con el idiv original),
+ *      orden exacto por bucket, profundidades fuera de rango, aislamiento
+ *      del nivel/menu y del resto de actores, y ausencia de regresiones en
+ *      materiales, iluminacion y animacion.
  *
  * Si MAP7.DFX no esta, el test se salta (igual que el resto de la suite).
  */
@@ -35,6 +46,7 @@
 #include "../src/scene/actor_pose_gex.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef GEX_ACTOR_SCENE_TEST
@@ -795,10 +807,16 @@ static void check_host_animation(gex_actor_scene *actors,
     static const int32_t kRootP[3] = {2850, 175, 22};
     int16_t m[40 * 9];
     int32_t p[40 * 3];
+    gex_actor_host_mode saved_mode = gex_actor_scene_host_mode(actors);
     uint16_t slot = 0;
     uint16_t cf = 0;
     size_t i;
     int k;
+
+    /* S-35: estas comprobaciones de animacion/aislamiento comparan el
+     * anfitrion en orden de modelo (615 triangulos), como S-33; se ejecutan
+     * en la variante de diagnostico A y se restaura la variante previa. */
+    CHECK(gex_actor_scene_set_host_mode(actors, GEX_ACTOR_HOST_MODE_A));
 
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CHECK(gex_actor_scene_test_host_anim(cases[i].frame, &slot, &cf, m,
@@ -988,9 +1006,517 @@ static void check_host_animation(gex_actor_scene *actors,
         gex_emit_output_free(&out_e);
         gex_emit_output_free(&out_f);
     }
+    CHECK(gex_actor_scene_set_host_mode(actors, saved_mode));
 #else
     (void)actors;
     (void)cam;
+#endif
+}
+
+/* ======================================================================
+ * S-35: culling de caras traseras y buckets de profundidad del anfitrion
+ *
+ * Formulas del emisor original (0x425010, ver S-34):
+ *   - det2d = (x1-x0)(y2-y0) - (x2-x0)(y1-y0), aritmetica de 32 bits;
+ *     det < 0 emite, det >= 0 descarta ([0x648900] = 0).
+ *   - bucket = (z0+z1+z2) idiv 12 + layer*2 si flags & 0x200; se descarta
+ *     fuera de [0, 0xC00). La tabla enlaza cada comando al frente de la
+ *     lista de su bucket (LIFO) y se recorre de 0xBFF hacia 0 (lejos ->
+ *     cerca): bucket descendente y, a igual bucket, indice de poligono
+ *     descendente.
+ *
+ * Matrices usadas en las pruebas:
+ *   - S-32 (camara congelada en la muestra 429 de la trayectoria; la misma
+ *     de la simulacion S-34 y la que usa la captura DX11 real del port): con
+ *     la proyeccion del port (idiv truncante) da 315 emitidos / 300
+ *     descartados (290 traseras + 10 degeneradas) en la pose 1458. La
+ *     simulacion S-34 con floor y x2 daba 316/299: el unico poligono que
+ *     cambia de signo es el 360 (det -44 con floor, +3 con trunc; ver
+ *     S35_HOST_ACTOR_CULLING_BUCKETS.md).
+ *   - Matriz alternativa de prueba (la "emit matrix" que el log imprime en el
+ *     fotograma inicial, antes de la trayectoria, con T=(7467,4494,1345)):
+ *     269 emitidos / 346 descartados (254 traseras + 92 degeneradas),
+ *     buckets [810..868]. No es la camara de la captura real freeze 429; se
+ *     usa para cubrir otra orientacion y rango de profundidades.
+ * ====================================================================== */
+
+#define S35_HOST_POLYS 615u
+#define S35_OTHERS 642u   /* 380 lamparas + 76 antorchas + 186 OVNI */
+
+static int s35_host_poly_flags(const gex_scene_level *scene,
+                               uint16_t flags[S35_HOST_POLYS])
+{
+    gex_actor_model model;
+    uint32_t i;
+
+    if (!s31_host_model(scene, &model) ||
+        model.polygon_count != S35_HOST_POLYS) {
+        return 0;
+    }
+    for (i = 0; i < S35_HOST_POLYS; i++) {
+        gex_actor_polygon poly;
+        if (gex_actor_read_polygon(scene->container.image,
+                                   scene->container.image_size, &model, i,
+                                   &poly) != GEX_ACTOR_OK) {
+            return 0;
+        }
+        flags[i] = poly.flags;
+    }
+    return 1;
+}
+
+static int32_t s35_det2d(const gex_emit_triangle *t)
+{
+    uint32_t a = (uint32_t)(int32_t)t->x[1] - (uint32_t)(int32_t)t->x[0];
+    uint32_t b = (uint32_t)(int32_t)t->y[2] - (uint32_t)(int32_t)t->y[0];
+    uint32_t c = (uint32_t)(int32_t)t->x[2] - (uint32_t)(int32_t)t->x[0];
+    uint32_t d = (uint32_t)(int32_t)t->y[1] - (uint32_t)(int32_t)t->y[0];
+    uint32_t r = a * b - c * d;
+    int32_t out;
+
+    memcpy(&out, &r, sizeof(out));
+    return out;
+}
+
+static int32_t s35_bucket(const gex_emit_triangle *t, uint16_t poly_flags)
+{
+    uint32_t sum = (uint32_t)t->z[0] + (uint32_t)t->z[1] +
+                   (uint32_t)t->z[2];
+    int32_t s;
+    int32_t q;
+    uint32_t b;
+
+    memcpy(&s, &sum, sizeof(s));
+    q = s / 12;                 /* division C: trunca hacia cero */
+    b = (uint32_t)q;
+    if ((poly_flags & 0x200u) != 0u) {
+        b += (uint32_t)((int32_t)t->layer * 2);
+    }
+    memcpy(&q, &b, sizeof(q));
+    return q;
+}
+
+static void s35_matrix(gex_emit_matrix *mat, const int16_t m[9],
+                       const int32_t t[3], int32_t near_z)
+{
+    memset(mat, 0, sizeof(*mat));
+    memcpy(mat->m, m, 9u * sizeof(int16_t));
+    memcpy(mat->t, t, 3u * sizeof(int32_t));
+    mat->focal = 320;
+    mat->cx = 256;
+    mat->cy = 192;
+    mat->near_z = near_z;
+}
+
+static void s35_emit(gex_actor_scene *actors, const gex_emit_matrix *mat,
+                     uint32_t frame, int ufo, gex_actor_host_mode mode,
+                     gex_emit_output *out, gex_actor_scene_stats *st)
+{
+    memset(out, 0, sizeof(*out));
+    CHECK(gex_actor_scene_set_host_mode(actors, mode));
+    CHECK(gex_actor_scene_emit(actors, mat, frame, ufo, out) == GEX_EMIT_OK);
+    CHECK(gex_actor_scene_get_stats(actors, st) == 1);
+    CHECK_EQ_I(st->host_mode, (int)mode);
+}
+
+static void s35_check_order(const gex_emit_output *out, size_t host_count,
+                            const uint16_t flags[S35_HOST_POLYS])
+{
+    size_t i;
+
+    for (i = 0; i < host_count; i++) {
+        CHECK(out->tris[i].source_poly < S35_HOST_POLYS);
+    }
+    for (i = 1; i < host_count; i++) {
+        const gex_emit_triangle *prev = &out->tris[i - 1];
+        const gex_emit_triangle *cur = &out->tris[i];
+        int32_t bp = s35_bucket(prev, flags[prev->source_poly]);
+        int32_t bc = s35_bucket(cur, flags[cur->source_poly]);
+        if (bp == bc) {
+            CHECK(cur->source_poly < prev->source_poly);
+        } else {
+            CHECK(bp > bc);
+        }
+    }
+}
+
+static const gex_emit_triangle *s35_find_poly(const gex_emit_output *out,
+                                              size_t host_count,
+                                              uint32_t source_poly)
+{
+    size_t i;
+
+    for (i = 0; i < host_count; i++) {
+        if (out->tris[i].source_poly == source_poly) {
+            return &out->tris[i];
+        }
+    }
+    return NULL;
+}
+
+static void check_host_culling_buckets(gex_scene_level *scene,
+                                       gex_actor_scene *actors)
+{
+#ifdef GEX_ACTOR_SCENE_TEST
+    static const int16_t kS32M[9] = {
+        -2264, -6148, 0, -272, 100, -6545, 3838, -1414, -182
+    };
+    static const int32_t kS32T[3] = {1970, 450, -1925};
+    static const int16_t kRealM[9] = {
+        -2636, -5998, 0, -3430, 1508, -5374, 3074, -1352, -2343
+    };
+    static const int32_t kRealT[3] = {7467, 4494, 1345};
+    static const int16_t kIdentityM[9] = {
+        4096, 0, 0, 0, 4096, 0, 0, 0, 4096
+    };
+    static const uint32_t kZero1458[10] = {
+        27u, 81u, 84u, 350u, 498u, 549u, 550u, 559u, 568u, 569u
+    };
+    static const struct {
+        uint32_t frame;
+        uint32_t front;
+        uint32_t back;
+        uint32_t zero;
+        int32_t bmin;
+        int32_t bmax;
+    } kClips[] = {
+        {410u, 330u, 269u, 16u, 145, 209},
+        {411u, 333u, 270u, 12u, 145, 209},
+        {428u, 327u, 279u,  9u, 146, 210},
+        {429u, 333u, 273u,  9u, 146, 209},
+        {443u, 330u, 269u, 16u, 145, 209},
+        {704u, 334u, 268u, 13u, 144, 208},
+        {724u, 274u, 325u, 16u, 155, 194},  /* clip 2 */
+        {850u, 305u, 302u,  8u, 145, 213},  /* clip 3 */
+        {875u, 277u, 321u, 17u, 136, 205},  /* clip 6 */
+        {935u, 285u, 318u, 12u, 155, 209},  /* clip 4 */
+        {1030u, 303u, 306u, 6u, 149, 200},  /* clip 5 */
+        {1458u, 315u, 290u, 10u, 153, 207}, /* clip 1, pose capturada */
+    };
+    uint16_t flags[S35_HOST_POLYS];
+    gex_emit_matrix mat;
+    gex_emit_output out_a, out_b, out_c, out_d;
+    gex_actor_scene_stats sa, sb, sc, sd;
+    gex_actor_host_mode saved = gex_actor_scene_host_mode(actors);
+    size_t i, k;
+    uint32_t front = 0, back = 0, zero = 0;
+    uint32_t zero_seen[10];
+    size_t zero_count = 0, bad = 0, matched = 0;
+
+    CHECK(s35_host_poly_flags(scene, flags));
+    /* Todas las capas del anfitrion son 0 y el bit 0x200 coincide con los
+     * texturados (109): el termino layer*2 es 0 en este modelo, pero la
+     * formula se conserva tal cual. */
+    {
+        size_t textured_flags = 0, layers_nonzero = 0;
+        gex_actor_model model;
+        CHECK(s31_host_model(scene, &model));
+        for (i = 0; i < S35_HOST_POLYS; i++) {
+            gex_actor_polygon poly;
+            if ((flags[i] & 0x200u) != 0u) {
+                gex_actor_uv uv;
+                textured_flags++;
+                if (gex_actor_read_polygon(scene->container.image,
+                                           scene->container.image_size,
+                                           &model, (uint32_t)i, &poly) ==
+                        GEX_ACTOR_OK &&
+                    gex_actor_read_uv(scene->container.image,
+                                      scene->container.image_size, &poly,
+                                      &uv) == GEX_ACTOR_OK &&
+                    uv.layer != 0) {
+                    layers_nonzero++;
+                }
+            }
+        }
+        CHECK_EQ_U(textured_flags, 109u);
+        CHECK_EQ_U(layers_nonzero, 0u);
+    }
+
+    /* --- Pose 1458 con la matriz S-32: variantes A, B, C y D. --- */
+    s35_matrix(&mat, kS32M, kS32T, 160);
+    s35_emit(actors, &mat, 1458u, 0, GEX_ACTOR_HOST_MODE_A, &out_a, &sa);
+    s35_emit(actors, &mat, 1458u, 0, GEX_ACTOR_HOST_MODE_B, &out_b, &sb);
+    s35_emit(actors, &mat, 1458u, 0, GEX_ACTOR_HOST_MODE_C, &out_c, &sc);
+    s35_emit(actors, &mat, 1458u, 0, GEX_ACTOR_HOST_MODE_D, &out_d, &sd);
+
+    CHECK_EQ_U(sa.host_emitted, 615u);
+    CHECK_EQ_U(sa.host_culled, 0u);
+    CHECK_EQ_U(sa.host_depth_clipped, 0u);
+    CHECK_EQ_U(sa.host_bucket_dropped, 0u);
+    CHECK_EQ_I(sa.host_bucket_min, 153);
+    CHECK_EQ_I(sa.host_bucket_max, 207);
+    CHECK_EQ_U(out_a.count, 615u + 456u);
+
+    CHECK_EQ_U(sb.host_emitted, 315u);
+    CHECK_EQ_U(sb.host_culled_back, 290u);
+    CHECK_EQ_U(sb.host_culled_degenerate, 10u);
+    CHECK_EQ_U(sb.host_culled, 300u);
+    CHECK_EQ_U(sb.host_bucket_dropped, 0u);
+    CHECK_EQ_I(sb.host_bucket_min, 153);
+    CHECK_EQ_I(sb.host_bucket_max, 207);
+    CHECK_EQ_U(out_b.count, 315u + 456u);
+
+    CHECK_EQ_U(sc.host_emitted, 615u);
+    CHECK_EQ_U(sc.host_culled, 0u);
+    CHECK_EQ_U(sc.host_bucket_dropped, 0u);
+    CHECK_EQ_I(sc.host_bucket_min, 153);
+    CHECK_EQ_I(sc.host_bucket_max, 207);
+    CHECK_EQ_U(out_c.count, 615u + 456u);
+
+    CHECK_EQ_U(sd.host_emitted, 315u);
+    CHECK_EQ_U(sd.host_culled_back, 290u);
+    CHECK_EQ_U(sd.host_culled_degenerate, 10u);
+    CHECK_EQ_U(sd.host_culled, 300u);
+    CHECK_EQ_U(sd.host_depth_clipped, 0u);
+    CHECK_EQ_U(sd.host_bucket_dropped, 0u);
+    CHECK_EQ_I(sd.host_bucket_min, 153);
+    CHECK_EQ_I(sd.host_bucket_max, 207);
+    CHECK_EQ_U(out_d.count, 315u + 456u);
+
+    /* A: orden del modelo, los 615 poligonos. */
+    for (i = 0; i < S35_HOST_POLYS; i++) {
+        int32_t det;
+        CHECK_EQ_U(out_a.tris[i].source_poly, i);
+        det = s35_det2d(&out_a.tris[i]);
+        if (det < 0) {
+            front++;
+        } else if (det > 0) {
+            back++;
+        } else {
+            zero++;
+            if (zero_count < 10u) {
+                zero_seen[zero_count] = (uint32_t)i;
+            }
+            zero_count++;
+        }
+    }
+    CHECK_EQ_U(front, 315u);
+    CHECK_EQ_U(back, 290u);
+    CHECK_EQ_U(zero, 10u);
+    CHECK_EQ_U(zero_count, 10u);
+    for (i = 0; i < 10u; i++) {
+        CHECK_EQ_U(zero_seen[i], kZero1458[i]);
+    }
+    printf("S-35 pose 1458 (matriz S-32, proyeccion del port): "
+           "front=%u back=%u zero=%u buckets=[%d..%d] "
+           "(S-34 con floor*x2 daba 316/289/10; unico cambio: poligono 360)\n",
+           front, back, zero, (int)sd.host_bucket_min,
+           (int)sd.host_bucket_max);
+
+    /* B: subconjunto frontal de A en orden de modelo. */
+    k = 0;
+    for (i = 0; i < S35_HOST_POLYS; i++) {
+        if (s35_det2d(&out_a.tris[i]) < 0) {
+            CHECK(k < sb.host_emitted);
+            if (k < sb.host_emitted &&
+                out_b.tris[k].source_poly == out_a.tris[i].source_poly &&
+                tri_same_render(&out_b.tris[k], &out_a.tris[i])) {
+                matched++;
+            }
+            k++;
+        }
+    }
+    CHECK_EQ_U(k, 315u);
+    CHECK_EQ_U(matched, 315u);
+
+    /* C: los 615 en orden de bucket descendente y LIFO. */
+    s35_check_order(&out_c, 615u, flags);
+    for (i = 0; i < 615u; i++) {
+        const gex_emit_triangle *ref =
+            s35_find_poly(&out_a, 615u, out_c.tris[i].source_poly);
+        CHECK(ref != NULL);
+        if (ref != NULL && !tri_same_render(&out_c.tris[i], ref)) {
+            bad++;
+        }
+    }
+    CHECK_EQ_U(bad, 0u);
+
+    /* D: interseccion de A (frontales) y C (orden), sin perder atributos. */
+    s35_check_order(&out_d, sd.host_emitted, flags);
+    k = 0;
+    bad = 0;
+    matched = 0;
+    for (i = 0; i < 615u; i++) {
+        if (s35_det2d(&out_c.tris[i]) < 0) {
+            const gex_emit_triangle *ref =
+                s35_find_poly(&out_a, 615u, out_c.tris[i].source_poly);
+            CHECK(k < sd.host_emitted);
+            if (k < sd.host_emitted) {
+                if (out_d.tris[k].source_poly !=
+                    out_c.tris[i].source_poly) {
+                    bad++;
+                }
+                if (!tri_same_render(&out_d.tris[k], &out_c.tris[i])) {
+                    bad++;
+                }
+                if (ref != NULL && !tri_same_render(&out_d.tris[k], ref)) {
+                    bad++;
+                } else if (ref != NULL) {
+                    matched++;
+                }
+            }
+            k++;
+        }
+    }
+    CHECK_EQ_U(k, 315u);
+    CHECK_EQ_U(bad, 0u);
+    CHECK_EQ_U(matched, 315u);
+    gex_emit_output_free(&out_a);
+    gex_emit_output_free(&out_b);
+    gex_emit_output_free(&out_c);
+    gex_emit_output_free(&out_d);
+
+    /* --- Pose 1458 con la matriz alternativa de prueba (otra camara). --- */
+    s35_matrix(&mat, kRealM, kRealT, 160);
+    s35_emit(actors, &mat, 1458u, 0, GEX_ACTOR_HOST_MODE_A, &out_a, &sa);
+    s35_emit(actors, &mat, 1458u, 0, GEX_ACTOR_HOST_MODE_D, &out_d, &sd);
+    CHECK_EQ_U(sa.host_emitted, 615u);
+    CHECK_EQ_U(sd.host_emitted, 269u);
+    CHECK_EQ_U(sd.host_culled_back, 254u);
+    CHECK_EQ_U(sd.host_culled_degenerate, 92u);
+    CHECK_EQ_U(sd.host_culled, 346u);
+    CHECK_EQ_U(sd.host_depth_clipped, 0u);
+    CHECK_EQ_U(sd.host_bucket_dropped, 0u);
+    CHECK_EQ_I(sd.host_bucket_min, 810);
+    CHECK_EQ_I(sd.host_bucket_max, 868);
+    s35_check_order(&out_d, sd.host_emitted, flags);
+    bad = 0;
+    for (i = 0; i < sd.host_emitted; i++) {
+        const gex_emit_triangle *ref =
+            s35_find_poly(&out_a, 615u, out_d.tris[i].source_poly);
+        if (ref == NULL || s35_det2d(ref) >= 0 ||
+            !tri_same_render(&out_d.tris[i], ref)) {
+            bad++;
+        }
+    }
+    CHECK_EQ_U(bad, 0u);
+    printf("S-35 pose 1458 (matriz alternativa de prueba): emitidos=%u "
+           "descartados=%u (traseras=%u degenerados=%u) "
+           "buckets=[%d..%d]\n",
+           (unsigned)sd.host_emitted, (unsigned)sd.host_culled,
+           (unsigned)sd.host_culled_back,
+           (unsigned)sd.host_culled_degenerate,
+           (int)sd.host_bucket_min, (int)sd.host_bucket_max);
+    gex_emit_output_free(&out_a);
+    gex_emit_output_free(&out_d);
+
+    /* --- Varios clips con la matriz S-32: recuentos y orden estable. --- */
+    s35_matrix(&mat, kS32M, kS32T, 160);
+    for (i = 0; i < sizeof(kClips) / sizeof(kClips[0]); i++) {
+        s35_emit(actors, &mat, kClips[i].frame, 0, GEX_ACTOR_HOST_MODE_D,
+                 &out_d, &sd);
+        CHECK_EQ_U(sd.host_emitted, kClips[i].front);
+        CHECK_EQ_U(sd.host_culled_back, kClips[i].back);
+        CHECK_EQ_U(sd.host_culled_degenerate, kClips[i].zero);
+        CHECK_EQ_U(sd.host_culled, kClips[i].back + kClips[i].zero);
+        CHECK_EQ_U(sd.host_depth_clipped, 0u);
+        CHECK_EQ_U(sd.host_bucket_dropped, 0u);
+        CHECK_EQ_I(sd.host_bucket_min, kClips[i].bmin);
+        CHECK_EQ_I(sd.host_bucket_max, kClips[i].bmax);
+        CHECK_EQ_U(sd.host_emitted + sd.host_culled, S35_HOST_POLYS);
+        s35_check_order(&out_d, sd.host_emitted, flags);
+        printf("S-35 clip frame %4u: emitidos=%u traseras=%u "
+               "degenerados=%u buckets=[%d..%d]\n",
+               (unsigned)kClips[i].frame, (unsigned)sd.host_emitted,
+               (unsigned)sd.host_culled_back,
+               (unsigned)sd.host_culled_degenerate,
+               (int)sd.host_bucket_min, (int)sd.host_bucket_max);
+        gex_emit_output_free(&out_d);
+    }
+
+    /* --- Profundidades fuera de rango y recorte: sin desbordes. --- */
+    {
+        static const int32_t kFarT[3] = {0, 0, 50000};
+        static const int32_t kNearT[3] = {0, 0, -50000};
+        static const int32_t kClipT[3] = {0, 0, 100000};
+
+        /* bucket >= 0xC00: C descarta los 615; D descarta los frontales. */
+        s35_matrix(&mat, kIdentityM, kFarT, 160);
+        s35_emit(actors, &mat, 1458u, 0, GEX_ACTOR_HOST_MODE_C, &out_c,
+                 &sc);
+        CHECK_EQ_U(sc.host_emitted, 0u);
+        CHECK_EQ_U(sc.host_bucket_dropped, 615u);
+        CHECK_EQ_U(sc.host_depth_clipped, 0u);
+        CHECK(sc.host_bucket_min >= 0xC00);
+        gex_emit_output_free(&out_c);
+        s35_emit(actors, &mat, 1458u, 0, GEX_ACTOR_HOST_MODE_D, &out_d,
+                 &sd);
+        CHECK_EQ_U(sd.host_emitted, 0u);
+        CHECK_EQ_U(sd.host_depth_clipped, 0u);
+        CHECK(sd.host_bucket_min >= 0xC00);
+        CHECK_EQ_U(sd.host_bucket_dropped + sd.host_culled, 615u);
+        CHECK(sd.host_bucket_dropped > 0u);
+        gex_emit_output_free(&out_d);
+
+        /* bucket < 0: C descarta los 615; D, los que sobreviven al culling. */
+        s35_matrix(&mat, kIdentityM, kNearT, -1000000);
+        s35_emit(actors, &mat, 1458u, 0, GEX_ACTOR_HOST_MODE_C, &out_c,
+                 &sc);
+        CHECK_EQ_U(sc.host_emitted, 0u);
+        CHECK_EQ_U(sc.host_bucket_dropped, 615u);
+        CHECK_EQ_U(sc.host_depth_clipped, 0u);
+        CHECK(sc.host_bucket_max < 0);
+        gex_emit_output_free(&out_c);
+        s35_emit(actors, &mat, 1458u, 0, GEX_ACTOR_HOST_MODE_D, &out_d,
+                 &sd);
+        CHECK_EQ_U(sd.host_emitted, 0u);
+        CHECK_EQ_U(sd.host_depth_clipped, 0u);
+        CHECK(sd.host_bucket_max < 0);
+        CHECK_EQ_U(sd.host_bucket_dropped + sd.host_culled, 615u);
+        CHECK(sd.host_bucket_dropped > 0u);
+        gex_emit_output_free(&out_d);
+
+        /* Recorte de profundidad: los 615 se abandonan antes del bucket. */
+        s35_matrix(&mat, kIdentityM, kClipT, 160);
+        s35_emit(actors, &mat, 1458u, 0, GEX_ACTOR_HOST_MODE_D, &out_d,
+                 &sd);
+        CHECK_EQ_U(sd.host_emitted, 0u);
+        CHECK_EQ_U(sd.host_depth_clipped, 615u);
+        CHECK_EQ_U(sd.host_culled, 0u);
+        CHECK_EQ_U(sd.host_bucket_dropped, 0u);
+        CHECK_EQ_I(sd.host_bucket_min, -1);
+        CHECK_EQ_I(sd.host_bucket_max, -1);
+        gex_emit_output_free(&out_d);
+    }
+
+    /* --- Aislamiento: lamparas, antorchas y OVNI identicos en A y D. --- */
+    s35_matrix(&mat, kS32M, kS32T, 160);
+    s35_emit(actors, &mat, 428u, 1, GEX_ACTOR_HOST_MODE_A, &out_a, &sa);
+    s35_emit(actors, &mat, 428u, 1, GEX_ACTOR_HOST_MODE_D, &out_d, &sd);
+    CHECK_EQ_U(sa.host_triangles, 615u);
+    CHECK_EQ_U(sa.lamp_triangles, 380u);
+    CHECK_EQ_U(sa.torch_triangles, 76u);
+    CHECK_EQ_U(sa.ufo_triangles, 186u);
+    CHECK_EQ_U(sd.host_triangles, 615u);
+    CHECK_EQ_U(out_a.count, 615u + S35_OTHERS);
+    CHECK_EQ_U(out_d.count, sd.host_emitted + S35_OTHERS);
+    CHECK_EQ_U(sa.ufo_visible, 1u);
+    CHECK_EQ_U(sd.ufo_visible, 1u);
+    bad = 0;
+    for (i = 0; i < S35_OTHERS; i++) {
+        if (!tri_same_render(&out_a.tris[615u + i],
+                             &out_d.tris[sd.host_emitted + i])) {
+            bad++;
+        }
+    }
+    CHECK_EQ_U(bad, 0u);
+    gex_emit_output_free(&out_a);
+    gex_emit_output_free(&out_d);
+
+    /* --- Setter y nombres de variante. --- */
+    CHECK(gex_actor_scene_set_host_mode(actors, (gex_actor_host_mode)-1) == 0);
+    CHECK(gex_actor_scene_set_host_mode(actors,
+                                        GEX_ACTOR_HOST_MODE_COUNT) == 0);
+    CHECK(gex_scene_level_set_actor_host_mode(
+              scene, (gex_actor_host_mode)99) != GEX_SCENE_OK);
+    CHECK(strcmp(gex_actor_host_mode_name(GEX_ACTOR_HOST_MODE_A), "A") == 0);
+    CHECK(strcmp(gex_actor_host_mode_name(GEX_ACTOR_HOST_MODE_B), "B") == 0);
+    CHECK(strcmp(gex_actor_host_mode_name(GEX_ACTOR_HOST_MODE_C), "C") == 0);
+    CHECK(strcmp(gex_actor_host_mode_name(GEX_ACTOR_HOST_MODE_D), "D") == 0);
+    CHECK(gex_actor_scene_set_host_mode(actors, saved));
+#else
+    (void)scene;
+    (void)actors;
 #endif
 }
 
@@ -1021,6 +1547,8 @@ int main(void)
         gex_scene_level_free(&scene);
         return 1;
     }
+    CHECK(gex_scene_level_actor_host_mode(&scene) == GEX_ACTOR_HOST_MODE_D);
+    CHECK(gex_actor_scene_host_mode(scene.actors) == GEX_ACTOR_HOST_MODE_D);
 
     /* 1. Recuentos medidos. */
     CHECK(gex_actor_scene_get_stats(scene.actors, &st) == 1);
@@ -1044,8 +1572,26 @@ int main(void)
     }
     CHECK_EQ_U(scene.stats.actor_triangles, 0u);
     CHECK(gex_scene_level_camera_path_step(&scene, &cam) == 1);
-    CHECK_EQ_U(scene.stats.actor_triangles, 1257u);
     CHECK(gex_actor_scene_get_stats(scene.actors, &st) == 1);
+    printf("S-35 emision 414 (D): host emitidos=%u descartados=%u "
+           "(traseras=%u degenerados=%u) recorte=%u bucket_fuera=%u "
+           "buckets=[%d..%d] actor_triangles=%u\n",
+           (unsigned)st.host_emitted, (unsigned)st.host_culled,
+           (unsigned)st.host_culled_back,
+           (unsigned)st.host_culled_degenerate,
+           (unsigned)st.host_depth_clipped,
+           (unsigned)st.host_bucket_dropped,
+           (int)st.host_bucket_min, (int)st.host_bucket_max,
+           (unsigned)scene.stats.actor_triangles);
+    CHECK_EQ_U(scene.stats.actor_triangles, st.host_emitted + S35_OTHERS);
+    CHECK_EQ_U(st.host_emitted, 296u);
+    CHECK_EQ_U(st.host_culled_back, 247u);
+    CHECK_EQ_U(st.host_culled_degenerate, 72u);
+    CHECK_EQ_I(st.host_bucket_min, 428);
+    CHECK_EQ_I(st.host_bucket_max, 488);
+    CHECK_EQ_U(st.host_emitted + st.host_culled + st.host_depth_clipped +
+                   st.host_bucket_dropped,
+               S35_HOST_POLYS);
     CHECK(st.ufo_visible == 1);
     {
         int16_t first_ufo[3];
@@ -1057,12 +1603,71 @@ int main(void)
         }
         CHECK_EQ_U(scene.actor_frame, 428u);
         CHECK(gex_scene_level_add_menu(&scene, 0) == GEX_SCENE_OK);
-        CHECK_EQ_U(scene.stats.actor_triangles, 1257u);
         CHECK(gex_actor_scene_get_stats(scene.actors, &st) == 1);
-        CHECK(st.ufo_visible == 1);
-        CHECK(st.ufo_position[0] != first_ufo[0] ||
-              st.ufo_position[1] != first_ufo[1] ||
-              st.ufo_position[2] != first_ufo[2]);
+        {
+            size_t d_actor_tris = scene.stats.actor_triangles;
+            size_t d_prefix = scene.emit.count - scene.actor_triangles;
+            size_t d_host = st.host_emitted;
+            gex_emit_triangle *prefix_copy = (gex_emit_triangle *)malloc(
+                (d_prefix > 0u ? d_prefix : 1u) * sizeof(*prefix_copy));
+            size_t t, bad_prefix = 0;
+
+            CHECK(prefix_copy != NULL);
+            if (prefix_copy != NULL) {
+                memcpy(prefix_copy, scene.emit.tris,
+                       d_prefix * sizeof(*prefix_copy));
+            }
+            printf("S-35 emision 428 (D): host emitidos=%u descartados=%u "
+                   "(traseras=%u degenerados=%u) recorte=%u bucket_fuera=%u "
+                   "buckets=[%d..%d] actor_triangles=%u\n",
+                   (unsigned)st.host_emitted, (unsigned)st.host_culled,
+                   (unsigned)st.host_culled_back,
+                   (unsigned)st.host_culled_degenerate,
+                   (unsigned)st.host_depth_clipped,
+                   (unsigned)st.host_bucket_dropped,
+                   (int)st.host_bucket_min, (int)st.host_bucket_max,
+                   (unsigned)d_actor_tris);
+            CHECK_EQ_U(d_actor_tris, d_host + S35_OTHERS);
+            CHECK_EQ_U(st.host_emitted, 327u);
+            CHECK_EQ_U(st.host_culled_back, 279u);
+            CHECK_EQ_U(st.host_culled_degenerate, 9u);
+            CHECK_EQ_I(st.host_bucket_min, 146);
+            CHECK_EQ_I(st.host_bucket_max, 210);
+            CHECK_EQ_U(st.host_emitted + st.host_culled +
+                           st.host_depth_clipped + st.host_bucket_dropped,
+                       S35_HOST_POLYS);
+            CHECK(st.ufo_visible == 1);
+            CHECK(st.ufo_position[0] != first_ufo[0] ||
+                  st.ufo_position[1] != first_ufo[1] ||
+                  st.ufo_position[2] != first_ufo[2]);
+
+            /* S-35: las pruebas heredadas de S-19/S-26/S-31/S-33 (materiales,
+             * iluminacion, ancla y antorchas) comparan el anfitrion en orden
+             * de modelo (615 triangulos); se ejecutan en la variante de
+             * diagnostico A y despues se restaura D. El prefijo de nivel +
+             * menu no puede cambiar entre variantes. */
+            CHECK(gex_scene_level_set_actor_host_mode(
+                      &scene, GEX_ACTOR_HOST_MODE_A) == GEX_SCENE_OK);
+            CHECK(gex_scene_level_actors_tick(&scene, scene.actor_frame) ==
+                  GEX_SCENE_OK);
+            CHECK_EQ_U(scene.stats.actor_triangles, 1257u);
+            CHECK(gex_actor_scene_get_stats(scene.actors, &st) == 1);
+            CHECK_EQ_U(st.host_emitted, 615u);
+            CHECK_EQ_U(st.host_culled, 0u);
+            CHECK_EQ_U(st.host_bucket_dropped, 0u);
+            CHECK_EQ_I(st.host_mode, (int)GEX_ACTOR_HOST_MODE_A);
+            bad_prefix = 0;
+            CHECK_EQ_U(scene.emit.count - scene.actor_triangles, d_prefix);
+            if (prefix_copy != NULL &&
+                scene.emit.count - scene.actor_triangles == d_prefix) {
+                for (t = 0; t < d_prefix; t++) {
+                    if (!tri_same_render(&scene.emit.tris[t],
+                                         &prefix_copy[t])) {
+                        bad_prefix++;
+                    }
+                }
+            }
+            CHECK_EQ_U(bad_prefix, 0u);
 
         /* Ancla del anfitrion: los 615 primeros triangulos del sufijo. */
         {
@@ -1199,6 +1804,33 @@ int main(void)
                 CHECK(area > 400.0);
             }
         }
+
+            /* S-35: vuelta a la variante normal D y comprobacion de la
+             * emision real del anfitrion (culling + buckets). */
+            CHECK(gex_scene_level_set_actor_host_mode(
+                      &scene, GEX_ACTOR_HOST_MODE_D) == GEX_SCENE_OK);
+            CHECK(gex_scene_level_actors_tick(&scene, scene.actor_frame) ==
+                  GEX_SCENE_OK);
+            CHECK_EQ_U(scene.stats.actor_triangles, d_actor_tris);
+            CHECK(gex_actor_scene_get_stats(scene.actors, &st) == 1);
+            CHECK_EQ_U(st.host_emitted, d_host);
+            CHECK_EQ_I(st.host_mode, (int)GEX_ACTOR_HOST_MODE_D);
+            bad_prefix = 0;
+            CHECK_EQ_U(scene.emit.count - scene.actor_triangles, d_prefix);
+            if (prefix_copy != NULL &&
+                scene.emit.count - scene.actor_triangles == d_prefix) {
+                for (t = 0; t < d_prefix; t++) {
+                    if (!tri_same_render(&scene.emit.tris[t],
+                                         &prefix_copy[t])) {
+                        bad_prefix++;
+                    }
+                }
+            }
+            CHECK_EQ_U(bad_prefix, 0u);
+
+            check_host_culling_buckets(&scene, scene.actors);
+            free(prefix_copy);
+        }
     }
 
     /* 4. Fin del primer tramo medido (414 + 121*12/5 = 704): hueco. */
@@ -1209,7 +1841,23 @@ int main(void)
     }
     CHECK(gex_actor_scene_get_stats(scene.actors, &st) == 1);
     CHECK(st.ufo_visible == 0);
-    CHECK_EQ_U(scene.stats.actor_triangles, 1071u);
+    printf("S-35 emision 704 (D): host emitidos=%u descartados=%u "
+           "(traseras=%u degenerados=%u) buckets=[%d..%d] "
+           "actor_triangles=%u\n",
+           (unsigned)st.host_emitted, (unsigned)st.host_culled,
+           (unsigned)st.host_culled_back,
+           (unsigned)st.host_culled_degenerate,
+           (int)st.host_bucket_min, (int)st.host_bucket_max,
+           (unsigned)scene.stats.actor_triangles);
+    CHECK_EQ_U(scene.stats.actor_triangles, st.host_emitted + 380u + 76u);
+    CHECK_EQ_U(st.host_emitted, 334u);
+    CHECK_EQ_U(st.host_culled_back, 268u);
+    CHECK_EQ_U(st.host_culled_degenerate, 13u);
+    CHECK_EQ_I(st.host_bucket_min, 144);
+    CHECK_EQ_I(st.host_bucket_max, 208);
+    CHECK_EQ_U(st.host_emitted + st.host_culled + st.host_depth_clipped +
+                   st.host_bucket_dropped,
+               S35_HOST_POLYS);
 
     /* 5. Flipbook de la antorcha (camara mirandola). */
     check_flipbook(scene.actors, GEX_ACTOR_SCENE_UFO_START_FRAME, 565u, 570u);

@@ -1,3 +1,68 @@
+## 2026-12-22 - 0.0.0 - S-35: descarte de caras traseras y orden por buckets de profundidad del anfitrión `tuxgex2_` en DX11
+
+**Objeto.** Implementar en el port DX11 la corrección de render del anfitrión
+`tuxgex2_` deducida en S-34: descarte de caras traseras (`det2d < 0` emite,
+`det2d >= 0` descarta) y orden por buckets de profundidad
+`(z0+z1+z2)/12 + layer*2` (tabla de `0xC00`, LIFO, lejos→cerca), solo en la
+emisión del anfitrión. Sin z-buffer global, sin tocar geometría, UV, texturas,
+materiales, iluminación, escala, animación, jerarquía, nivel, menú ni el resto
+de actores. Informe completo en
+`docs/reports/scene/S35_HOST_ACTOR_CULLING_BUCKETS.md`.
+
+**Implementación.** `actor_scene.c` añade `actor_host_det2d`,
+`actor_host_bucket`, la ruta `emit_host` y las variantes A–D
+(`--actor-host-mode A|B|C|D`; por defecto D): A sin descarte/sin orden
+(comportamiento anterior, idéntico píxel a píxel a S-33), B solo descarte,
+C solo orden y D descarte + orden. `actor_poly` copia `flags` para aplicar
+`flags & 0x200`; `scene_level.h/.c` exponen el modo y actualizan el comentario
+S-19; `i4_main_win32.c` añade la opción, imprime las estadísticas del
+anfitrión y detecta el OVNI por `ufo_visible` en lugar de por
+`actor_triangles > 1071`. El pipeline D3D11 no cambia (`CULL_NONE`, sin
+depth buffer).
+
+**Validación DX11 real (pose 1458, cámara congelada en 429, 960×540
+normalizado a 1024×768).** D frente a la variante por defecto: 0 px distintos;
+A frente a la captura S-33: 0 px distintos. Frente a `orig_ref.png`: máscara
+rosa en la caja del anfitrión, original 3 790 px; A 1 909 (IoU 0,222);
+B 2 790 (0,407); C 3 152 (0,699); D 3 150 (0,699). Región HOLE (1 866 px,
+D rosa y A no): original 98,2 % rosa / 0,6 % oscuro; A 0 % / 98,7 %; B 47,9 %
+/ 52,0 %; C 99,9 %; D 100 % rosa con RGB (213,0; 126,0; 147,7) frente a
+(212,4; 126,3; 147,0) del original. Región EXTRA (625 px, A rosa y D no):
+original 1,9 % rosa; D 0 %. Caja pecho/pajarita: original 3 165 px rosa
+(12,8 %), D 2 817 (11,4 %). En A–D sobre 10 poses que cubren los 8 slots idle,
+D es siempre limpio; B deja agujero oscuro en la camisa (970 px oscuros donde
+D es rosa en 1458; 406 en 724); C conserva caras traseras de contorno
+(C−D = 581–1 822 px en la caja del anfitrión). Capturas y paneles en
+`%TEMP%\s35\` (galería `galeria_s35.html`) y `%TEMP%\s35_evidencias.zip`.
+
+**Recuentos y discrepancia corregida.** Con la cámara real de la captura
+(matriz S-32) y la proyección truncante del port/original, la pose 1458 en D
+emite 315 polígonos y descarta 300 (290 traseras + 10 degeneradas), buckets
+`[153..207]`, 0 recortes y 0 descartes por bucket fuera de rango,
+`actor_triangles=771` (315 + 380 lámparas + 76 antorchas; OVNI oculto). La
+simulación S-34 con `floor ×2` daba 316/299: el único polígono que cambia de
+signo es el 360 (`det = -44` con floor, `+3` con truncante). `zero_ids` de
+1458: `[27, 81, 84, 350, 498, 549, 550, 559, 568, 569]`. Tabla de 12
+fotogramas/clips en pruebas (410: 330/269/16; 428: 327/279/9; 704: 334/268/13;
+724: 274/325/16; 850: 305/302/8; 875: 277/321/17; 935: 285/318/12;
+1030: 303/306/6; 1458: 315/290/10; buckets 136..213, 0 fuera de rango).
+
+**Pruebas.** `cd port; .\build.ps1 test`: 31 bloques, 231 727 comprobaciones,
+0 fallos (`test_actor_scene`: 15 253, 0 fallos; +12 090 de S-35). Cubren
+descarte de frontales/traseras/degeneradas, orden descendente de buckets, LIFO
+intra-bucket, profundidades fuera de rango y recorte, recuentos por pose y por
+fotograma, aislamiento del nivel/menú y de lámparas/antorchas/OVNI, y no
+regresión de materiales/iluminación/animación.
+
+**Residuales y pendientes.** Fondo/encuadre/nivel (diferencia de imagen
+completa 770 497 px, heredada de S-33/S-19), tono de camisa en zonas sombreadas
+y ojo más claro (S-33), ajuste de pose 1458 no píxel a píxel (×2, redondeo
+x87, overrides `obj+0xb8`, BP≥3225, slots 8–52), sin capturas del original en
+otras poses y sin z-buffer global. Consumidor estático de la tabla `0xC00` no
+localizado (limitación heredada de S-34). S-35 queda pendiente de revisión
+visual del usuario; S-33 sigue pendiente de revisión visual. Sin cambios de
+porcentajes ni de `docs/PROJECT_STATUS.svg`.
+
 ## 2026-12-21 - 0.0.0 - S-34: auditoría de integridad geométrica y reconstrucción del modelo original del anfitrión `tuxgex2_` (solo investigación)
 
 **Objeto.** Auditoría de solo lectura sobre la integridad geométrica y la

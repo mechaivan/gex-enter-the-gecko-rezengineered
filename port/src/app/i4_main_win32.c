@@ -132,6 +132,8 @@ typedef struct i4_options {
     int camera_freeze_set;  /* 1 = --camera-path-freeze presente */
     uint64_t actor_frame;   /* reloj de actores para la captura (S-18) */
     int actor_frame_set;    /* 1 = --actor-frame presente */
+    gex_actor_host_mode actor_host_mode; /* variante del anfitrion (S-35) */
+    int actor_host_mode_set; /* 1 = --actor-host-mode presente */
 } i4_options;
 
 static void usage(const char *exe)
@@ -165,6 +167,8 @@ static void usage(const char *exe)
            "samples and freeze it (reproducible screenshots)\n");
     printf("  --actor-frame N  with --menu, set the S-18 actor clock to N "
            "(flame flipbook + UFO orbit) for a reproducible capture\n");
+    printf("  --actor-host-mode A|B|C|D  S-35 host emission variant for "
+           "diagnostic captures (default D: culling + depth buckets)\n");
     printf("  (default: run until Escape or the window is closed)\n");
 }
 
@@ -343,6 +347,8 @@ static int parse_options(int argc, char **argv, i4_options *options)
     options->camera_freeze_set = 0;
     options->actor_frame = 0;
     options->actor_frame_set = 0;
+    options->actor_host_mode = GEX_ACTOR_HOST_MODE_D;
+    options->actor_host_mode_set = 0;
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
@@ -376,6 +382,23 @@ static int parse_options(int argc, char **argv, i4_options *options)
                 return 0;
             }
             options->actor_frame_set = 1;
+        } else if (strcmp(argv[i], "--actor-host-mode") == 0 &&
+                   i + 1 < argc) {
+            const char *m = argv[++i];
+            if (strcmp(m, "A") == 0 || strcmp(m, "a") == 0) {
+                options->actor_host_mode = GEX_ACTOR_HOST_MODE_A;
+            } else if (strcmp(m, "B") == 0 || strcmp(m, "b") == 0) {
+                options->actor_host_mode = GEX_ACTOR_HOST_MODE_B;
+            } else if (strcmp(m, "C") == 0 || strcmp(m, "c") == 0) {
+                options->actor_host_mode = GEX_ACTOR_HOST_MODE_C;
+            } else if (strcmp(m, "D") == 0 || strcmp(m, "d") == 0) {
+                options->actor_host_mode = GEX_ACTOR_HOST_MODE_D;
+            } else {
+                fprintf(stderr, "invalid --actor-host-mode value '%s' "
+                                "(use A, B, C or D)\n", m);
+                return -1;
+            }
+            options->actor_host_mode_set = 1;
         } else if (strcmp(argv[i], "--menu") == 0) {
             options->menu = 1;
         } else if (strcmp(argv[i], "--backdrop") == 0 && i + 1 < argc) {
@@ -807,6 +830,20 @@ int main(int argc, char **argv)
                                    "lamparas + 2 antorchas + OVNI (desde "
                                    "el fotograma %u)\n",
                                    (unsigned)GEX_ACTOR_SCENE_UFO_START_FRAME);
+                            if (options.actor_host_mode_set) {
+                                if (gex_scene_level_set_actor_host_mode(
+                                        &scene, options.actor_host_mode) !=
+                                    GEX_SCENE_OK) {
+                                    fprintf(stderr,
+                                            "aviso: no se pudo fijar "
+                                            "--actor-host-mode\n");
+                                }
+                            }
+                            printf("actores: variante del anfitrion %s "
+                                   "(--actor-host-mode)\n",
+                                   gex_actor_host_mode_name(
+                                       gex_scene_level_actor_host_mode(
+                                           &scene)));
                         } else {
                             fprintf(stderr,
                                     "aviso: no se pudo crear la capa de "
@@ -1266,12 +1303,33 @@ int main(int argc, char **argv)
                     fprintf(stderr, "error: mesh update failed (actors)\n");
                     return 1;
                 }
-                /* 1071 = 1257 triangulos de actor menos los 186 del OVNI:
-                 * es el recuento medido del hueco (fotogramas 704-1577). */
-                printf("actors: frame %u (ovni %s)\n",
-                       (unsigned)scene.actor_frame,
-                       scene.stats.actor_triangles > 1071u ? "visible"
-                                                           : "oculto");
+                /* S-35: la visibilidad del OVNI ya no se deduce del recuento
+                 * de triangulos de actores (el anfitrion descarta traseras y
+                 * su recuento depende de la pose y de la variante): se lee
+                 * del estado de la ultima emision. */
+                {
+                    gex_actor_scene_stats ast;
+                    if (gex_actor_scene_get_stats(scene.actors, &ast)) {
+                        printf("actors: frame %u (ovni %s)\n",
+                               (unsigned)scene.actor_frame,
+                               ast.ufo_visible ? "visible" : "oculto");
+                        printf("actors: host mode=%s emitidos=%u "
+                               "descartados=%u (traseras=%u degenerados=%u) "
+                               "recorte=%u bucket_fuera=%u buckets=[%d..%d] "
+                               "actor_triangles=%u\n",
+                               gex_actor_host_mode_name(
+                                   (gex_actor_host_mode)ast.host_mode),
+                               (unsigned)ast.host_emitted,
+                               (unsigned)ast.host_culled,
+                               (unsigned)ast.host_culled_back,
+                               (unsigned)ast.host_culled_degenerate,
+                               (unsigned)ast.host_depth_clipped,
+                               (unsigned)ast.host_bucket_dropped,
+                               (int)ast.host_bucket_min,
+                               (int)ast.host_bucket_max,
+                               (unsigned)scene.stats.actor_triangles);
+                    }
+                }
             }
             printf("camera path: frozen at sample %u, pos=(%d, %d, %d) "
                    "euler=(%d, %d, %d)\n",

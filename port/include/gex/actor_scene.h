@@ -31,8 +31,13 @@
  *   - El billboard Householder (0x470C7B) de los quads de llama no se aplica:
  *     se usan los vertices del modelo. En el encuadre del menu las antorchas
  *     quedan fuera de pantalla; se documenta como pendiente.
- *   - El port no tiene z-buffer: los actores se anaden despues del nivel y se
- *     dibujan encima en el orden painter.
+ *   - El port no tiene z-buffer: los actores se anaden despues del nivel y del
+ *     menu. S-35: el anfitrion `tuxgex2_` reproduce ademas la ruta del emisor
+ *     original (0x425010): descarte de caras traseras por `det2d >= 0` y
+ *     orden painter por buckets `(z0+z1+z2)/12 + layer*2` en una tabla de
+ *     0xC00 entradas, LIFO dentro del bucket y recorrido de lejos a cerca
+ *     (descendente). Las lamparas, antorchas y el OVNI conservan su ruta.
+ *     Ver docs/reports/scene/S35_HOST_ACTOR_CULLING_BUCKETS.md.
  *
  * Portable C11: sin Windows, sin D3D11, sin Win32.
  */
@@ -72,6 +77,28 @@ extern "C" {
 
 typedef struct gex_actor_scene gex_actor_scene;
 
+/*
+ * Variante de emision del anfitrion `tuxgex2_` (S-35). Solo la D es el
+ * comportamiento normal; A, B y C existen para diagnostico y comparacion
+ * visual en las pruebas y en `--actor-host-mode` de `gexloop`:
+ *
+ *   D  culling (det2d >= 0 descarta) + orden por buckets descendente LIFO
+ *      (ruta reconstruida del emisor original 0x425010; POR DEFECTO).
+ *   A  sin culling y sin orden (orden del modelo; comportamiento S-33).
+ *   B  culling, sin orden (orden del modelo).
+ *   C  sin culling, con orden por buckets.
+ *
+ * El cambio de variante afecta a la siguiente emision; no re-emite por si
+ * solo. Las lamparas, antorchas y el OVNI no dependen de esta variante.
+ */
+typedef enum gex_actor_host_mode {
+    GEX_ACTOR_HOST_MODE_D = 0, /* normal: culling + buckets descendentes LIFO */
+    GEX_ACTOR_HOST_MODE_A = 1, /* diagnostico: sin culling, sin orden */
+    GEX_ACTOR_HOST_MODE_B = 2, /* diagnostico: culling, sin orden */
+    GEX_ACTOR_HOST_MODE_C = 3, /* diagnostico: sin culling, con orden */
+    GEX_ACTOR_HOST_MODE_COUNT = 4
+} gex_actor_host_mode;
+
 /* Estadisticas para las pruebas y el diagnostico. */
 typedef struct gex_actor_scene_stats {
     size_t host_triangles;    /* poligonos del anfitrion (615) */
@@ -81,6 +108,16 @@ typedef struct gex_actor_scene_stats {
     size_t ufo_samples;       /* muestras de la orbita medida (280) */
     int    ufo_visible;       /* 1 si la ultima emision dibujo el OVNI */
     int16_t ufo_position[3];  /* posicion del OVNI en la ultima emision */
+    /* S-35: contadores de la ultima emision del anfitrion. */
+    size_t host_emitted;          /* poligonos empujados a la salida */
+    size_t host_culled_back;      /* det2d > 0 (cara trasera) */
+    size_t host_culled_degenerate;/* det2d == 0 (area proyectada nula) */
+    size_t host_culled;           /* suma de los dos anteriores */
+    size_t host_depth_clipped;    /* abandonados por recorte de profundidad */
+    size_t host_bucket_dropped;   /* bucket fuera de [0, 0xC00) (modo C/D) */
+    int32_t host_bucket_min;      /* min/max entre poligonos no clipeados; */
+    int32_t host_bucket_max;      /* -1 si no hay ninguno */
+    int    host_mode;             /* gex_actor_host_mode de la ultima emision */
 } gex_actor_scene_stats;
 
 /*
@@ -115,6 +152,13 @@ gex_emit_status gex_actor_scene_emit(gex_actor_scene *scene,
                                      const gex_emit_matrix *mat,
                                      uint32_t frame, int ufo,
                                      gex_emit_output *out);
+
+/* S-35: variante de emision del anfitrion. El setter devuelve 1 si la
+ * acepta; 0 con puntero nulo o modo fuera de rango. */
+int gex_actor_scene_set_host_mode(gex_actor_scene *scene,
+                                  gex_actor_host_mode mode);
+gex_actor_host_mode gex_actor_scene_host_mode(const gex_actor_scene *scene);
+const char *gex_actor_host_mode_name(gex_actor_host_mode mode);
 
 int gex_actor_scene_get_stats(const gex_actor_scene *scene,
                               gex_actor_scene_stats *out);

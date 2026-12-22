@@ -8,7 +8,73 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-21 — añadida S-34 (auditoría de integridad geométrica y reconstrucción del modelo original del anfitrión `tuxgex2_`; ver sección S-34; sin cambios de código ni porcentajes; S-33 sigue pendiente de revisión visual). **S-33 (2026-12-20):** ( implementación en el anfitrión `tuxgex2_` de las tres correcciones de S-32: (1) los 109 polígonos texturados usan la base real `[UV+0xC] = 0x808080` y conservan la tabla `min(2c,255)` tras Q12, retirando el tinte S-28; los 506 planos mantienen payload crudo y bypass; captura DX11 real con camisa brillante `(191,5 113,4 140,1)` frente a `(193,2 113,5 140,0)` del original; (2) retirada la escala 3/4 sin respaldo, caja 446–451 px de alto (+3/+4 % sobre ~433 px del original); (3) reproductor original por subpartes con datos reales de `MAP7.DFX` (tabla de seno, 40 padres, 8 clips idle, planificación BP 0–3224 y bucle idle extrapolado desde 3225), matemática Q12 con redondeo floor, jerarquía `Mw`/`Pw` y capturas DX11 que cubren los 8 slots idle; 443 idéntico a F2 428 (0 px), 428 vs 429 solo cambia el anfitrión y las llamas, 1458 reproduce la pose de `orig_ref.png`; suite completa 31 bloques, 219 637 comprobaciones, 0 fallos; sin cambios de porcentajes; fidelidad visual pendiente de revisión del usuario; evidencias locales en `%TEMP%\s33\` y `%TEMP%\s33_evidencias.zip`)
+**Last updated:** 2026-12-22 — añadida S-35 (descarte de caras traseras y orden por buckets de profundidad del anfitrión `tuxgex2_` en DX11; ver sección S-35; implementación + pruebas + capturas reales; sin cambios de porcentajes; S-35 y S-33 siguen pendientes de revisión visual). **S-35 (2026-12-22):** implementación en `actor_scene.c`/`actor_scene.h`/`scene_level.c`/`scene_level.h`/`i4_main_win32.c` del descarte `det2d` (`<0` emite, `>=0` descarta) y del orden por buckets `(z0+z1+z2)/12 + layer*2` (tabla `0xC00`, LIFO, lejos→cerca) solo para el anfitrión, con variantes A–D (`--actor-host-mode`, por defecto D); sin z-buffer global ni cambios en nivel/menú/resto de actores/materiales/animación; pose 1458: 315 emitidos / 300 descartados (290 traseras + 10 degeneradas), buckets `[153..207]`, `actor_triangles=771`; la simulación S-34 daba 316/299 por `floor ×2` (único cambio: polígono 360); D frente a `orig_ref.png`: máscara rosa IoU 0,699 (A 0,222, B 0,407, C 0,699), HOLE 100 % rosa (original 98,2 %), EXTRA 0 % rosa (original 1,9 %); suite 31 bloques, 231 727 comprobaciones, 0 fallos (`test_actor_scene` 15 253); evidencias en `%TEMP%\s35\` y `%TEMP%\s35_evidencias.zip`. **S-33 (2026-12-20):** ( implementación en el anfitrión `tuxgex2_` de las tres correcciones de S-32: (1) los 109 polígonos texturados usan la base real `[UV+0xC] = 0x808080` y conservan la tabla `min(2c,255)` tras Q12, retirando el tinte S-28; los 506 planos mantienen payload crudo y bypass; captura DX11 real con camisa brillante `(191,5 113,4 140,1)` frente a `(193,2 113,5 140,0)` del original; (2) retirada la escala 3/4 sin respaldo, caja 446–451 px de alto (+3/+4 % sobre ~433 px del original); (3) reproductor original por subpartes con datos reales de `MAP7.DFX` (tabla de seno, 40 padres, 8 clips idle, planificación BP 0–3224 y bucle idle extrapolado desde 3225), matemática Q12 con redondeo floor, jerarquía `Mw`/`Pw` y capturas DX11 que cubren los 8 slots idle; 443 idéntico a F2 428 (0 px), 428 vs 429 solo cambia el anfitrión y las llamas, 1458 reproduce la pose de `orig_ref.png`; suite completa 31 bloques, 219 637 comprobaciones, 0 fallos; sin cambios de porcentajes; fidelidad visual pendiente de revisión del usuario; evidencias locales en `%TEMP%\s33\` y `%TEMP%\s33_evidencias.zip`)
+
+### S-35: descarte de caras traseras y orden por buckets de profundidad del anfitrión `tuxgex2_` en DX11 (2026-12-22, renderer)
+
+Detalle completo en
+[`docs/reports/scene/S35_HOST_ACTOR_CULLING_BUCKETS.md`](docs/reports/scene/S35_HOST_ACTOR_CULLING_BUCKETS.md).
+
+**Qué se hizo.** Implementación en el port de la corrección de render deducida
+en S-34, solo para el anfitrión `tuxgex2_`: descarte de caras traseras por
+`det2d` (`det < 0` emite, `det >= 0` descarta; incluidas las degeneradas
+`det == 0`) y orden por buckets de profundidad
+`(z0+z1+z2)/12 + layer*2` (`flags & 0x200`), tabla de `0xC00` entradas, LIFO
+intra-bucket y recorrido lejano→cercano (bucket descendente y, a igual bucket,
+índice de polígono descendente). Sin z-buffer global; el pipeline D3D11 no
+cambia (`CULL_NONE`, sin depth buffer); nivel, menú, lámparas, antorchas, OVNI,
+geometría, UV, materiales, iluminación, escala y animación no se tocan.
+
+**Variantes y API.** `gex_actor_host_mode` A/B/C/D en `actor_scene.h` y
+`scene_level.h`, con `--actor-host-mode A|B|C|D` en `i4_main_win32.c` (por
+defecto D, comportamiento normal): A sin descarte/sin orden (idéntico píxel a
+píxel a S-33), B solo descarte, C solo orden, D descarte + orden. Se añadieron
+estadísticas `host_emitted`, `host_culled_back`, `host_culled_degenerate`,
+`host_culled`, `host_depth_clipped`, `host_bucket_dropped`,
+`host_bucket_min/max` y `host_mode`; la detección de OVNI del log usa ahora
+`ufo_visible` en lugar de `actor_triangles > 1071`.
+
+**Recuentos.** Pose 1458 con la cámara real de la captura (matriz S-32) y la
+proyección truncante del port/original: 315 emitidos, 300 descartados (290
+traseras + 10 degeneradas), buckets `[153..207]`, 0 recortes y 0 descartes por
+bucket fuera de rango, `actor_triangles=771` (315 + 380 + 76; OVNI oculto).
+La simulación S-34 con `floor ×2` daba 316/299: el único polígono que cambia de
+signo es el 360 (`det = -44` floor, `+3` truncante); `zero_ids` de 1458:
+`[27, 81, 84, 350, 498, 549, 550, 559, 568, 569]`. Tabla de 12 poses/clips:
+410 330/269/16, 411 333/270/12, 428 327/279/9, 429 333/273/9, 443 330/269/16,
+480 279/325/11, 704 334/268/13, 724 274/325/16, 850 305/302/8, 875 277/321/17,
+935 285/318/12, 1030 303/306/6, 1458 315/290/10; buckets 136..213.
+
+**Capturas DX11 reales.** 10 poses A–D (`428, 429, 443, 480, 724, 850, 875,
+935, 1030, 1458`) más la variante por defecto en 1458: D por defecto = 0 px
+distintos; A = captura S-33 (0 px). Frente a `orig_ref.png` en 1458 (caja del
+anfitrión): máscara rosa original 3 790 px; A 1 909 (IoU 0,222), B 2 790
+(0,407), C 3 152 (0,699), D 3 150 (0,699). Región HOLE (1 866 px): original
+98,2 % rosa / 0,6 % oscuro; A 0 % / 98,7 %; B 47,9 % / 52,0 %; C 99,9 %;
+D 100 % rosa RGB (213,0; 126,0; 147,7) frente a (212,4; 126,3; 147,0).
+Región EXTRA (625 px): original 1,9 % rosa; D 0 %. Caja pecho/pajarita:
+original 3 165 px rosa (12,8 %), D 2 817 (11,4 %). B deja agujero oscuro en la
+camisa (970 px oscuros donde D es rosa en 1458; 406 en 724); C conserva caras
+traseras de contorno (C−D 581–1 822 px). Paneles `s35_{full,head,chest,armhand,hip,legs,feet}.png`,
+`s35_multipose_ABCD.png`, `s35_D_poses.png`, `s35_fullframe_orig_vs_D.png`.
+
+**Pruebas.** `cd port; .\build.ps1 test`: 31 bloques, 231 727 comprobaciones,
+0 fallos (`test_actor_scene` 15 253, 0 fallos; +12 090 de S-35). Cubren
+frontales/traseras/degeneradas, orden descendente de buckets, LIFO
+intra-bucket, profundidades fuera de rango y recorte, recuentos por pose y
+fotograma (414: 296/247/72 buckets 428..488, 938; 428: 327/279/9 146..210, 969;
+704: 334/268/13 144..208, 790), aislamiento de nivel/menú y lámparas/antorchas/
+OVNI y no regresión de materiales/iluminación/animación.
+
+**Residuales y limitaciones.** Fondo/encuadre/nivel (diff de imagen completa
+770 497 px, heredado de S-33/S-19), tono de camisa en zonas sombreadas y ojo
+más claro (S-33), pose 1458 no píxel a píxel (×2, redondeo x87, overrides
+`obj+0xb8`, BP≥3225, slots 8–52), sin capturas del original en otras poses, sin
+z-buffer global; consumidor estático de la tabla `0xC00` no localizado
+(limitación heredada de S-34). Evidencias en `%TEMP%\s35\` (galería
+`galeria_s35.html`) y `%TEMP%\s35_evidencias.zip`. S-35 pendiente de revisión
+visual del usuario; S-33 sigue pendiente. Sin cambios de porcentajes
+(MAP7 10/15 = 67 %, barra principal 10 % = 1/10).
 
 ### S-34: auditoría de integridad geométrica y reconstrucción del modelo original del anfitrión `tuxgex2_` (2026-12-21, solo investigación)
 

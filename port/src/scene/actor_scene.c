@@ -33,6 +33,10 @@ typedef struct actor_poly {
     /* S-31: solo ruta iluminada del anfitrion. */
     uint8_t  normal[3];   /* indices en la tabla Q12 de 244 normales */
     uint8_t  base[3];     /* RGB base: plano crudo / tinte S-28 deshecho */
+    /* S-35: flags del poligono (+0x06 del registro; 0x05FF plano / 0x07FF
+     * texturado). El bit 0x200 marca los texturados y es el que el emisor
+     * original consulta para leer la capa y sumar layer*2 al bucket. */
+    uint16_t flags;
 } actor_poly;
 
 typedef struct actor_mesh {
@@ -61,6 +65,15 @@ struct gex_actor_scene {
     size_t      host_rig_vertices;
     uint32_t    host_anim_frame;
     int         host_anim_valid;
+    /* S-35: variante de emision del anfitrion y contadores de la ultima. */
+    gex_actor_host_mode host_mode;
+    size_t      host_emitted;
+    size_t      host_culled_back;
+    size_t      host_culled_degenerate;
+    size_t      host_depth_clipped;
+    size_t      host_bucket_dropped;
+    int32_t     host_bucket_min;
+    int32_t     host_bucket_max;
 };
 
 /*
@@ -893,6 +906,7 @@ static int builder_add_model(mesh_builder *b, const uint8_t *image,
             return 0;
         }
         memset(dst, 0, sizeof(*dst));
+        dst->flags = poly.flags;
         for (k = 0; k < 3; k++) {
             dst->idx[k] = (uint16_t)(base + poly.vtx[k]);
         }
@@ -1050,6 +1064,7 @@ gex_actor_scene *gex_actor_scene_create(const uint8_t *image,
     if (scene == NULL) {
         return NULL;
     }
+    scene->host_mode = GEX_ACTOR_HOST_MODE_D;
 
     /* S-31: luz Q12 del anfitrion reconstruida del registro 0 de la tabla
      * de luces del .DFX (imagen+0x748 en MAP7), con la rotacion traspuesta
@@ -1208,44 +1223,50 @@ static void actor_billboard(const gex_emit_matrix *mat, int16_t v[9])
     }
 }
 
-static gex_emit_status emit_mesh(const actor_mesh *mesh,
-                                 const gex_emit_matrix *mat, uint32_t frame,
-                                 const int16_t offset[3],
-                                 const gex_actor_light *light,
-                                 gex_emit_output *out)
+/*
+ * Construye un triangulo de actor (proyeccion + color/iluminacion + flipbook
+ * + flags). `clipped` recibe 1 si algun vertice cae fuera de la profundidad
+ * utilizable; en ese caso el triangulo no debe empujarse. Compartido por la
+ * ruta generica (lamparas, antorchas, OVNI) y la del anfitrion (S-35) para
+ * que materiales, iluminacion y UV sean identicos en todas las variantes.
+ */
+static gex_emit_status actor_prepare_triangle(const actor_mesh *mesh,
+                                              const actor_poly *p, size_t i,
+                                              const gex_emit_matrix *mat,
+                                              uint32_t frame,
+                                              const int16_t offset[3],
+                                              const gex_actor_light *light,
+                                              gex_emit_triangle *tri,
+                                              int *clipped)
 {
-    size_t i;
+    int16_t flat[9];
+    gex_emit_status st;
+    int k;
 
-    for (i = 0; i < mesh->pcount; i++) {
-        const actor_poly *p = &mesh->polys[i];
-        int16_t flat[9];
-        gex_emit_triangle tri;
-        gex_emit_status st;
-        int k;
-
-        for (k = 0; k < 3; k++) {
-            int32_t x = mesh->verts[p->idx[k]][0];
-            int32_t y = mesh->verts[p->idx[k]][1];
-            int32_t z = mesh->verts[p->idx[k]][2];
-            if (offset != NULL) {
-                x += offset[0];
-                y += offset[1];
-                z += offset[2];
-            }
-            flat[k * 3 + 0] = (int16_t)actor_clamp16(x);
-            flat[k * 3 + 1] = (int16_t)actor_clamp16(y);
-            flat[k * 3 + 2] = (int16_t)actor_clamp16(z);
+    for (k = 0; k < 3; k++) {
+        int32_t x = mesh->verts[p->idx[k]][0];
+        int32_t y = mesh->verts[p->idx[k]][1];
+        int32_t z = mesh->verts[p->idx[k]][2];
+        if (offset != NULL) {
+            x += offset[0];
+            y += offset[1];
+            z += offset[2];
         }
-        if (p->mode == 1u) {
-            actor_billboard(mat, flat);
-        }
-        /* S-19: `gex_emit_project` copia TRES colores (uno por vertice) y
-         * `geometry.c` los aplica a cada esquina. El poligono plano del actor
-         * trae UN solo color; pasar `&p->color` leia los dos dwords
-         * siguientes del propio registro (campos y el poligono vecino) y los
-         * daba por color de los vertices 1 y 2: el modelo salia con un
-         * degradado casi negro que es el "moteado" de S-18. El original
-         * pinta el poligono entero con el mismo color. */
+        flat[k * 3 + 0] = (int16_t)actor_clamp16(x);
+        flat[k * 3 + 1] = (int16_t)actor_clamp16(y);
+        flat[k * 3 + 2] = (int16_t)actor_clamp16(z);
+    }
+    if (p->mode == 1u) {
+        actor_billboard(mat, flat);
+    }
+    /* S-19: `gex_emit_project` copia TRES colores (uno por vertice) y
+     * `geometry.c` los aplica a cada esquina. El poligono plano del actor
+     * trae UN solo color; pasar `&p->color` leia los dos dwords
+     * siguientes del propio registro (campos y el poligono vecino) y los
+     * daba por color de los vertices 1 y 2: el modelo salia con un
+     * degradado casi negro que es el "moteado" de S-18. El original
+     * pinta el poligono entero con el mismo color. */
+    {
         uint32_t flat_color[3] = {p->color, p->color, p->color};
         if (light != NULL) {
             /* S-31: ruta iluminada del anfitrion. Un color base y tres
@@ -1267,36 +1288,229 @@ static gex_emit_status emit_mesh(const actor_mesh *mesh,
         }
         st = gex_emit_project(mat, flat, flat_color,
                               p->u, p->v,
-                              p->texture, p->layer, (uint32_t)i, &tri);
+                              p->texture, p->layer, (uint32_t)i, tri);
+    }
+    if (st != GEX_EMIT_OK) {
+        return st;
+    }
+    *clipped = (tri->flags & GEX_EMIT_F_DEPTH_CLIPPED) != 0u;
+    if (*clipped) {
+        return GEX_EMIT_OK;
+    }
+    tri->texture_mode = p->mode;
+    if (p->textured) {
+        gex_flame_sequence seq = gex_flame_sequence_for(p->texture);
+        if (seq.frame_count > 1u) {
+            /* Flipbook aditivo medido en S-17: un fotograma por update. */
+            tri->texture = gex_flame_texture_at(seq, frame);
+            tri->texture_mode = 1u;
+            tri->opcode = 0xB6u;
+            tri->flags |= GEX_EMIT_F_NEAR_EMITTER;
+        }
+    }
+    /* S-33: los planos del anfitrion ya llevan el color final Q12 y
+     * saltan la tabla min(2c,255) (flag VERTEX_LIT). Los texturados usan
+     * la base real 0x808080 -> color Q12 y CONSERVAN la tabla, igual que
+     * el original. Lamparas, antorchas, OVNI y nivel no llevan flag. */
+    if (light != NULL && !p->textured) {
+        tri->flags |= GEX_EMIT_F_VERTEX_LIT;
+    }
+    return GEX_EMIT_OK;
+}
+
+static gex_emit_status emit_mesh(const actor_mesh *mesh,
+                                 const gex_emit_matrix *mat, uint32_t frame,
+                                 const int16_t offset[3],
+                                 const gex_actor_light *light,
+                                 gex_emit_output *out)
+{
+    size_t i;
+
+    for (i = 0; i < mesh->pcount; i++) {
+        const actor_poly *p = &mesh->polys[i];
+        gex_emit_triangle tri;
+        gex_emit_status st;
+        int clipped = 0;
+
+        st = actor_prepare_triangle(mesh, p, i, mat, frame, offset, light,
+                                    &tri, &clipped);
         if (st != GEX_EMIT_OK) {
             return st;
         }
-        if (tri.flags & GEX_EMIT_F_DEPTH_CLIPPED) {
+        if (clipped) {
             continue;
-        }
-        tri.texture_mode = p->mode;
-        if (p->textured) {
-            gex_flame_sequence seq = gex_flame_sequence_for(p->texture);
-            if (seq.frame_count > 1u) {
-                /* Flipbook aditivo medido en S-17: un fotograma por update. */
-                tri.texture = gex_flame_texture_at(seq, frame);
-                tri.texture_mode = 1u;
-                tri.opcode = 0xB6u;
-                tri.flags |= GEX_EMIT_F_NEAR_EMITTER;
-            }
-        }
-        /* S-33: los planos del anfitrion ya llevan el color final Q12 y
-         * saltan la tabla min(2c,255) (flag VERTEX_LIT). Los texturados usan
-         * la base real 0x808080 -> color Q12 y CONSERVAN la tabla, igual que
-         * el original. Lamparas, antorchas, OVNI y nivel no llevan flag. */
-        if (light != NULL && !p->textured) {
-            tri.flags |= GEX_EMIT_F_VERTEX_LIT;
         }
         if (gex_emit_output_push(out, &tri) != GEX_EMIT_OK) {
             return GEX_EMIT_ERR_NOMEM;
         }
     }
     return GEX_EMIT_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/* S-35: emision del anfitrion con culling y buckets del original      */
+/* ------------------------------------------------------------------ */
+
+/* Determinante 2D de 0x46b6b5 sobre las coordenadas ya proyectadas:
+ * (x1-x0)(y2-y0) - (x2-x0)(y1-y0) con imul/sub de 32 bits. El original
+ * emite si det < 0 y descarta det >= 0 ([0x648900] = 0). */
+static int32_t actor_host_det2d(const int16_t x[3], const int16_t y[3])
+{
+    uint32_t a = (uint32_t)(int32_t)x[1] - (uint32_t)(int32_t)x[0];
+    uint32_t b = (uint32_t)(int32_t)y[2] - (uint32_t)(int32_t)y[0];
+    uint32_t c = (uint32_t)(int32_t)x[2] - (uint32_t)(int32_t)x[0];
+    uint32_t d = (uint32_t)(int32_t)y[1] - (uint32_t)(int32_t)y[0];
+    uint32_t r = a * b - c * d;
+    int32_t out;
+
+    memcpy(&out, &r, sizeof(out));
+    return out;
+}
+
+/* Bucket de 0x4250af..0x4250f1: (z0+z1+z2) idiv 12 + layer*2. El idiv de
+ * 32 bits trunca hacia cero (division C). La capa solo se suma cuando el
+ * byte alto de los flags del poligono tiene el bit 2 (flags & 0x200), que
+ * es cuando el original lee [UV+0xB]. */
+static int32_t actor_host_bucket(const gex_emit_triangle *tri,
+                                 const actor_poly *p)
+{
+    uint32_t sum = (uint32_t)tri->z[0] + (uint32_t)tri->z[1] +
+                   (uint32_t)tri->z[2];
+    int32_t s;
+    int32_t q;
+    uint32_t b;
+
+    memcpy(&s, &sum, sizeof(s));
+    q = s / 12;
+    b = (uint32_t)q;
+    if ((p->flags & 0x200u) != 0u) {
+        b += (uint32_t)((int32_t)p->layer * 2);
+    }
+    memcpy(&q, &b, sizeof(q));
+    return q;
+}
+
+typedef struct actor_host_item {
+    gex_emit_triangle tri;
+    int32_t           bucket;
+    uint32_t          order;   /* indice del poligono (insercion LIFO) */
+} actor_host_item;
+
+/* Orden de dibujo: bucket descendente (lejos -> cerca) y, dentro del mismo
+ * bucket, el ultimo poligono insertado primero (la tabla original enlaza
+ * cada comando al frente de la lista del bucket). */
+static int actor_host_item_compare(const void *pa, const void *pb)
+{
+    const actor_host_item *a = (const actor_host_item *)pa;
+    const actor_host_item *b = (const actor_host_item *)pb;
+
+    if (a->bucket != b->bucket) {
+        return (a->bucket > b->bucket) ? -1 : 1;
+    }
+    if (a->order != b->order) {
+        return (a->order > b->order) ? -1 : 1;
+    }
+    return 0;
+}
+
+static gex_emit_status emit_host(gex_actor_scene *scene,
+                                 const gex_emit_matrix *mat, uint32_t frame,
+                                 const gex_actor_light *light,
+                                 gex_emit_output *out)
+{
+    const actor_mesh *mesh = &scene->host;
+    gex_actor_host_mode mode = scene->host_mode;
+    int use_cull = (mode == GEX_ACTOR_HOST_MODE_D ||
+                    mode == GEX_ACTOR_HOST_MODE_B);
+    int use_order = (mode == GEX_ACTOR_HOST_MODE_D ||
+                     mode == GEX_ACTOR_HOST_MODE_C);
+    actor_host_item *items = NULL;
+    size_t count = 0;
+    size_t i;
+    int have_bucket = 0;
+    gex_emit_status st = GEX_EMIT_OK;
+
+    scene->host_emitted = 0;
+    scene->host_culled_back = 0;
+    scene->host_culled_degenerate = 0;
+    scene->host_depth_clipped = 0;
+    scene->host_bucket_dropped = 0;
+    scene->host_bucket_min = -1;
+    scene->host_bucket_max = -1;
+
+    if (use_order && mesh->pcount > 0) {
+        items = (actor_host_item *)malloc(mesh->pcount * sizeof(*items));
+        if (items == NULL) {
+            return GEX_EMIT_ERR_NOMEM;
+        }
+    }
+    for (i = 0; i < mesh->pcount; i++) {
+        const actor_poly *p = &mesh->polys[i];
+        gex_emit_triangle tri;
+        int clipped = 0;
+        int32_t bucket;
+
+        st = actor_prepare_triangle(mesh, p, i, mat, frame, NULL, light,
+                                    &tri, &clipped);
+        if (st != GEX_EMIT_OK) {
+            break;
+        }
+        if (clipped) {
+            scene->host_depth_clipped++;
+            continue;
+        }
+        bucket = actor_host_bucket(&tri, p);
+        if (!have_bucket || bucket < scene->host_bucket_min) {
+            scene->host_bucket_min = bucket;
+        }
+        if (!have_bucket || bucket > scene->host_bucket_max) {
+            scene->host_bucket_max = bucket;
+        }
+        have_bucket = 1;
+        if (use_cull) {
+            int32_t det = actor_host_det2d(tri.x, tri.y);
+            if (det > 0) {
+                scene->host_culled_back++;
+                continue;
+            }
+            if (det == 0) {
+                scene->host_culled_degenerate++;
+                continue;
+            }
+        }
+        if (use_order) {
+            if (bucket < 0 || bucket >= (int32_t)GEX_EMIT_BUCKET_COUNT) {
+                scene->host_bucket_dropped++;
+                continue;
+            }
+            items[count].tri = tri;
+            items[count].bucket = bucket;
+            items[count].order = (uint32_t)i;
+            count++;
+        } else {
+            if (gex_emit_output_push(out, &tri) != GEX_EMIT_OK) {
+                st = GEX_EMIT_ERR_NOMEM;
+                break;
+            }
+            scene->host_emitted++;
+        }
+    }
+    if (st == GEX_EMIT_OK && use_order) {
+        size_t k;
+
+        if (count > 1u) {
+            qsort(items, count, sizeof(*items), actor_host_item_compare);
+        }
+        for (k = 0; k < count; k++) {
+            if (gex_emit_output_push(out, &items[k].tri) != GEX_EMIT_OK) {
+                st = GEX_EMIT_ERR_NOMEM;
+                break;
+            }
+            scene->host_emitted++;
+        }
+    }
+    free(items);
+    return st;
 }
 
 gex_emit_status gex_actor_scene_emit(gex_actor_scene *scene,
@@ -1324,10 +1538,14 @@ gex_emit_status gex_actor_scene_emit(gex_actor_scene *scene,
     if (!host_anim_apply(scene, frame)) {
         return GEX_EMIT_ERR_ARG;
     }
-    /* S-31: solo el anfitrion usa la ruta iluminada Q12; lamparas, antorchas
-     * y OVNI conservan exactamente la emision anterior. */
-    st = emit_mesh(&scene->host, mat, anim, NULL,
-                   scene->host_light_valid ? &scene->host_light : NULL, out);
+    /* S-31/S-35: solo el anfitrion usa la ruta iluminada Q12 y la emision
+     * con culling + buckets (segun scene->host_mode; por defecto D, la ruta
+     * del emisor original). Lamparas, antorchas y OVNI conservan exactamente
+     * la emision anterior. */
+    st = emit_host(scene, mat, anim, scene->host_light_valid
+                                             ? &scene->host_light
+                                             : NULL,
+                   out);
     if (st != GEX_EMIT_OK) {
         return st;
     }
@@ -1352,6 +1570,36 @@ gex_emit_status gex_actor_scene_emit(gex_actor_scene *scene,
     return GEX_EMIT_OK;
 }
 
+int gex_actor_scene_set_host_mode(gex_actor_scene *scene,
+                                  gex_actor_host_mode mode)
+{
+    if (scene == NULL || (int)mode < 0 ||
+        mode >= GEX_ACTOR_HOST_MODE_COUNT) {
+        return 0;
+    }
+    scene->host_mode = mode;
+    return 1;
+}
+
+gex_actor_host_mode gex_actor_scene_host_mode(const gex_actor_scene *scene)
+{
+    if (scene == NULL) {
+        return GEX_ACTOR_HOST_MODE_D;
+    }
+    return scene->host_mode;
+}
+
+const char *gex_actor_host_mode_name(gex_actor_host_mode mode)
+{
+    switch (mode) {
+    case GEX_ACTOR_HOST_MODE_D: return "D";
+    case GEX_ACTOR_HOST_MODE_A: return "A";
+    case GEX_ACTOR_HOST_MODE_B: return "B";
+    case GEX_ACTOR_HOST_MODE_C: return "C";
+    default: return "?";
+    }
+}
+
 int gex_actor_scene_get_stats(const gex_actor_scene *scene,
                               gex_actor_scene_stats *out)
 {
@@ -1368,5 +1616,15 @@ int gex_actor_scene_get_stats(const gex_actor_scene *scene,
     out->ufo_position[0] = scene->ufo_last[0];
     out->ufo_position[1] = scene->ufo_last[1];
     out->ufo_position[2] = scene->ufo_last[2];
+    out->host_emitted = scene->host_emitted;
+    out->host_culled_back = scene->host_culled_back;
+    out->host_culled_degenerate = scene->host_culled_degenerate;
+    out->host_culled = scene->host_culled_back +
+                       scene->host_culled_degenerate;
+    out->host_depth_clipped = scene->host_depth_clipped;
+    out->host_bucket_dropped = scene->host_bucket_dropped;
+    out->host_bucket_min = scene->host_bucket_min;
+    out->host_bucket_max = scene->host_bucket_max;
+    out->host_mode = (int)scene->host_mode;
     return 1;
 }

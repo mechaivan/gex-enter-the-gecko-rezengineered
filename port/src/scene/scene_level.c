@@ -705,19 +705,11 @@ static gex_scene_status scene_emit_actors(gex_scene_level *scene,
         return (est == GEX_EMIT_ERR_NOMEM) ? GEX_SCENE_ERR_NOMEM
                                            : GEX_SCENE_ERR_EMIT;
     }
-    /* S-19: sin z-buffer el orden decide que cara tapa a cual. Se midieron
-     * las tres variantes sobre el fotograma 428 y la referencia de PC:
-     *
-     *   - orden por bucket descendente (maxz>>2 + 4*layer): el modelo queda
-     *     solido, pero las caras del cuello tapan el hocico y la mano, que
-     *     en el original son naranjas (0x309B6800) y salian cian/negras;
-     *   - orden por bucket ascendente: igual, con el traje perforado;
-     *   - orden del modelo (el del .DFX): hocico, cuello y manos ENCIMA y
-     *     naranjas, traje negro y patas verdes, como el original.
-     *
-     * Se conserva por tanto el orden del modelo, que es ademas el que usa el
-     * original para este actor (el anfitrion se dibuja como lista de
-     * subpartes, sin reordenar). El nivel, el panel y los rotulos no cambian. */
+    /* S-19/S-35: el anfitrion se emite con su propia ruta (culling de caras
+     * traseras por det2d y orden por buckets de profundidad descendentes,
+     * LIFO; ver emit_host en actor_scene.c). El orden del modelo de S-19 se
+     * conserva solo en las variantes de diagnostico A/B. El nivel, el panel,
+     * los rotulos, las lamparas, las antorchas y el OVNI no cambian. */
     scene->actor_triangles = scene->emit.count - before;
     scene->stats.actor_triangles = scene->actor_triangles;
     return GEX_SCENE_OK;
@@ -812,6 +804,27 @@ gex_scene_status gex_scene_level_actors_tick(gex_scene_level *scene,
         return GEX_SCENE_ERR_ARG;
     }
     return gex_scene_level_add_actors(scene, frame, scene->menu_added ? 1 : 0);
+}
+
+gex_scene_status gex_scene_level_set_actor_host_mode(
+    gex_scene_level *scene, gex_actor_host_mode mode)
+{
+    if (scene == NULL || !scene->actors_loaded || scene->actors == NULL) {
+        return GEX_SCENE_ERR_ARG;
+    }
+    if (!gex_actor_scene_set_host_mode(scene->actors, mode)) {
+        return GEX_SCENE_ERR_ARG;
+    }
+    return GEX_SCENE_OK;
+}
+
+gex_actor_host_mode gex_scene_level_actor_host_mode(
+    const gex_scene_level *scene)
+{
+    if (scene == NULL || !scene->actors_loaded || scene->actors == NULL) {
+        return GEX_ACTOR_HOST_MODE_D;
+    }
+    return gex_actor_scene_host_mode(scene->actors);
 }
 
 gex_scene_status gex_scene_level_add_menu(gex_scene_level *scene, int selected)
