@@ -59,9 +59,7 @@ completa 770 497 px, heredada de S-33/S-19), tono de camisa en zonas sombreadas
 y ojo más claro (S-33), ajuste de pose 1458 no píxel a píxel (×2, redondeo
 x87, overrides `obj+0xb8`, BP≥3225, slots 8–52), sin capturas del original en
 otras poses y sin z-buffer global. Consumidor estático de la tabla `0xC00` no
-localizado (limitación heredada de S-34). S-35 queda pendiente de revisión
-visual del usuario; S-33 sigue pendiente de revisión visual. Sin cambios de
-porcentajes ni de `docs/PROJECT_STATUS.svg`.
+localizado (limitación heredada de S-34). El usuario ha aprobado el avance visual del anfitrión mostrado en S-35. La aprobación corresponde a las capturas revisadas; no equivale a validar todos los fotogramas ni cierra las diferencias residuales. La auditoría facial de boca y hocico queda como S-36. Sin cambios de porcentajes.
 
 ## 2026-12-21 - 0.0.0 - S-34: auditoría de integridad geométrica y reconstrucción del modelo original del anfitrión `tuxgex2_` (solo investigación)
 
