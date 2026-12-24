@@ -1,3 +1,74 @@
+## 2026-12-23 - 0.0.0 - S-36: auditoría de fidelidad facial del anfitrión `tuxgex2_` (boca y hocico) en DX11 (solo investigación)
+
+**Objeto.** Auditar la fidelidad facial del anfitrión `tuxgex2_` de MAP7 en
+DX11 frente al original, en concreto la boca (línea oscura fina con un pequeño
+punto rojo en el original) y el contorno del hocico, identificar la causa real
+de la «cuña roja grande» observada en la comparación de S-35 y documentar la
+corrección mínima si se demuestra. Sin cambios de código, geometría, texturas,
+UV, materiales, iluminación, animación, culling/buckets ni porcentajes. Informe
+completo en
+`docs/reports/scene/S36_HOST_ACTOR_FACIAL_MOUTH_FIDELITY_AUDIT.md`.
+
+**Hallazgo principal.** Se recapturó el original real (`GEX3D.EXE`, MD5
+`3198350EB398DB9A64771842D7781B4B`) con nGlide 2.10 y `ffmpeg -f gdigrab` a
+15 fps, 1024×768; la sesión `menu2.mkv` (FFV1 sin pérdida, 45 s, 675
+fotogramas) contiene el ciclo completo del gesto de oler la flor. `orig_ref.png`
+es **píxel a píxel el fotograma real n=307** en la cara (caja
+`660..760 × 200..290`: 0 px distintos, MAE 0,00; rojo brillante 10 px en ambos,
+caja `703..709 × 243..245`; el resto de diferencias de la cabeza son la llama de
+antorcha y una esquina). El mapeo de la secuencia real n303..n311 contra las
+poses trazadas 1440..1468 da un paso consistente de ≈+3 fotogramas del juego
+por fotograma capturado y asigna **n307 → pose 1456**, no 1458. El barrido de
+las 245 poses distintas frente a `orig_ref.png` a 512×384 da mejor resultado en
+**1456** (`acc 0,882`, `MAE 5,9`, IoU naranja `0,663`), seguido de 1450
+(`0,862`), 1452 (`0,846`), 1454/1453 (`0,842`) y 1457 (`0,828`), mientras
+**1458 baja a `acc 0,766`, `MAE 10,7` e IoU `0,594`**. La «cuña roja grande» era
+en gran parte artefacto de comparar el port en la pose 1458 (dos pasos trazados
+después del instante real, ya en pleno giro de mandíbula) contra un fotograma
+que corresponde a 1456.
+
+**Boca y hocico.** La boca son 37 polígonos planos `0x05FF` **sin textura ni
+UV**: 20 rojos `(172,0,0)` (351–354, 548–559, 573–576; el tramo visible son
+575, 573 y 552), 9 rojo oscuro `(190,54,54)` (347, 561, 564–568, 571, 572) y 8
+rosa `(187,95,95)` (110, 111, 348–350, 560, 569, 570). La línea oscura fina es
+la superposición de darkred/pink sombreados (561, 349, 347, 560, 348) sobre los
+rojos; el pequeño punto rojo es la parte de 575/573/552 que queda descubierta.
+La mandíbula (subpartes 14–19) es un grupo rígido con ángulo relativo 16,3°
+constante en 1452–1462; en 1456 los ganadores rojos/rosados en la boca son
+561:19, 349:17, 575:11, 347:9, 560:6 y 348:4, y 575 solapa con 561 6,12 px² a
+512. Las 6 texturas del anfitrión (T441/T444/T446 ojos, T463 camisa, T465
+cuello/pajarita, T319 92 polígonos de cuerpo/cabeza) no se usan en boca ni
+hocico; todas las UV tienen `layer=0` y base `0x808080`. No hay pérdida de
+geometría, UV, color ni animación.
+
+**Capturas DX11 reales del port (D, cámara congelada 429, 960×540 normalizado a
+1024×768).** A 512×384 y en la caja de boca `330..370 × 108..132`: original
+n307 `R=5, r=6, d=118, o=322, other=509`; port 1456 IoU naranja `0,608`,
+`acc 0,884`, `R=8, r=19, d=107, o=305, other=521`; port 1458 IoU `0,565`,
+`acc 0,791`, `R=23, r=35, d=102, o=276, other=524`. La secuencia completa
+n303..n311 frente a D 1444..1468 reproduce el giro, el perfil y el acercamiento
+a la flor. Variantes a 1456: D/C/FIFO `acc 0,882`; orden ascendente `0,743`; B
+`0,734`; A `0,531`; en capturas reales 1456 la máscara rosa da IoU A `0,195`, B
+`0,366`, C `0,700`, D `0,710` y rojo brillante 157/115/15/14 px. Cerrar la
+mandíbula en 1458 no mejora la pose (0,634 con 0°; 0,812 con ángulo completo). D
+(S-35) es correcta y no se toca. La emulación aproximada del degradado del
+original (512→bilineal ×2→RGB565→512) acerca `d` 107→115 (original 118) y
+`other` 521→514 (original 509); el residuo queda en 3 px de rojo brillante y
+~12 px de transición en el borde de 575, atribuible a filtrado/cuantización,
+fase exacta del gesto (entorno 1454–1456) y rasterizado.
+
+**Corrección mínima propuesta (sin implementar).** Ninguna en renderer,
+geometría, texturas, UV, materiales, iluminación, animación o buckets. La
+corrección es de referencia y método: usar la pose **1456** (entorno
+1454–1456) como referencia facial en lugar de 1458 y comparar a 512×384 o con
+el mismo degradado en ambas imágenes. Queda pendiente de revisión y aprobación
+del usuario antes de cualquier cambio documental, de pruebas o de captura.
+Evidencias en `%TEMP%\s36\` (galería `galeria_s36.html`, 184 archivos) y
+`%TEMP%\s36_evidencias.zip`. Sin cambios de porcentajes ni de
+`docs/PROJECT_STATUS.svg`; el usuario ya había aprobado el avance visual del
+anfitrión mostrado en las capturas revisadas de S-35, y S-36 queda pendiente de
+revisión y aprobación.
+
 ## 2026-12-22 - 0.0.0 - S-35: descarte de caras traseras y orden por buckets de profundidad del anfitrión `tuxgex2_` en DX11
 
 **Objeto.** Implementar en el port DX11 la corrección de render del anfitrión

@@ -8,7 +8,72 @@
 **Implementation:** Started 2026-10-31 — native port skeleton in `port/` (C11, no dependencies): reader for the `SLAG` audio container (`0x0053899C` + loader `0x005388AC`), 29 test cases + fuzz, 69 305 checks, `docs/SAG_CONTAINER.md`; **audio route** implemented the same day (`0x00538285` IMA ADPCM decoder + `0x005380B3` streaming pump + `0x00538731` player) with an injectable backend, 60 052 + 144 checks, `docs/AUDIO_MIXER_RE.md`; **audible audio** added 2026-11-01 (I-2b): real DirectSound backend (`dsound.h`/`-ldsound`, no new dependency) and the frame-loop scheduler, 215 + 50 checks including the device suite, `docs/AUDIO_MIXER_RE.md` §16; **native frame loop** added 2026-11-01 (I-3): the M-13 accumulator moved into `port/src/core/loop_core.c` (single implementation, the prototype harness now compiles it), `port/src/core/frame.c` reproduces the measured order pre-frame → update × N → audio scheduler → present, 410 checks (incluida la regresión T6b del error de `pre_frame`) + `framedemo`, `docs/FRAME_LOOP_PORT.md`; **first native process** added 2026-11-02 (I-4): real Win32 window, `WM_KEYDOWN`/`WM_KEYUP` routing, focus loss, `QueryPerformanceCounter` clock and the I-3 frame loop behind a null renderer (`gexloop.exe`), 826 + 117 + 1009 new checks and a real-window run (Escape and `WM_CLOSE`, 0 errors), `docs/WINDOW_INPUT_PORT.md`; **renderer research & design** added 2026-11-02 (I-5): original Glide surface fully censused (38 imports), present sequence confirmed, alternatives evaluated (D3D 11 recommended over OpenGL/Glide-layer/software, conditioned on device-creation test R-1), `gex_renderer` contract proposed with the null renderer kept for tests, validation plan R-1…R-8; `docs/RENDERER_ARCHITECTURE_RESEARCH.md`; **D3D11 device** added 2026-11-02 (R-1): `gex_d3d11_device` creates/destroys the device in hardware and WARP modes (both reached feature level 11_1 on the maintainer machine), 205 new checks with Clang 22.1.8 and GCC 16.1.0, leak check by manual-refere... (line truncated to 2000 chars)
 **Testing:** Hito 1 + 5ª–9ª sesión (2026-10-09, PC mantenedor; nGlide 2.10, ≈25 FPS Steam, wrapper = nGlide 2.10 CONFIRMADO por payload-hash, imports solo-sistema/backend dinámico; A2 46%, global 20%; resto pendiente) + smoke in-game H4a (2026-10-11, PC mantenedor: arranque real hasta menú; registro restaurado)
 **Sync rule:** [docs/REPO_SYNC_RULE.md](docs/REPO_SYNC_RULE.md)
-**Last updated:** 2026-12-22 — añadida S-35 (descarte de caras traseras y orden por buckets de profundidad del anfitrión `tuxgex2_` en DX11; ver sección S-35; implementación + pruebas + capturas reales; sin cambios de porcentajes; el usuario ha aprobado el avance visual del anfitrión mostrado en S-35; la comparación exhaustiva de todas las poses y la auditoría facial S-36 siguen abiertas). **S-35 (2026-12-22):** implementación en `actor_scene.c`/`actor_scene.h`/`scene_level.c`/`scene_level.h`/`i4_main_win32.c` del descarte `det2d` (`<0` emite, `>=0` descarta) y del orden por buckets `(z0+z1+z2)/12 + layer*2` (tabla `0xC00`, LIFO, lejos→cerca) solo para el anfitrión, con variantes A–D (`--actor-host-mode`, por defecto D); sin z-buffer global ni cambios en nivel/menú/resto de actores/materiales/animación; pose 1458: 315 emitidos / 300 descartados (290 traseras + 10 degeneradas), buckets `[153..207]`, `actor_triangles=771`; la simulación S-34 daba 316/299 por `floor ×2` (único cambio: polígono 360); D frente a `orig_ref.png`: máscara rosa IoU 0,699 (A 0,222, B 0,407, C 0,699), HOLE 100 % rosa (original 98,2 %), EXTRA 0 % rosa (original 1,9 %); suite 31 bloques, 231 727 comprobaciones, 0 fallos (`test_actor_scene` 15 253); evidencias en `%TEMP%\s35\` y `%TEMP%\s35_evidencias.zip`. **S-33 (2026-12-20):** implementación en el anfitrión `tuxgex2_` de las tres correcciones de S-32: (1) los 109 polígonos texturados usan la base real `[UV+0xC] = 0x808080` y conservan la tabla `min(2c,255)` tras Q12, retirando el tinte S-28; los 506 planos mantienen payload crudo y bypass; captura DX11 real con camisa brillante `(191,5 113,4 140,1)` frente a `(193,2 113,5 140,0)` del original; (2) retirada la escala 3/4 sin respaldo, caja 446–451 px de alto (+3/+4 % sobre ~433 px del original); (3) reproductor original por subpartes con datos reales de `MAP7.DFX` (tabla de seno, 40 padres, 8 clips idle, planificación BP 0–3224 y bucle idle extrapolado desde 3225), matemática Q12 con redondeo floor, jerarquía `Mw`/`Pw` y capturas DX11 que cubren los 8 slots idle; 443 idéntico a F2 428 (0 px), 428 vs 429 solo cambia el anfitrión y las llamas, 1458 reproduce la pose de `orig_ref.png`; suite completa 31 bloques, 219 637 comprobaciones, 0 fallos; sin cambios de porcentajes; avance visual aprobado por el usuario en las capturas revisadas; quedan diferencias residuales y validación de más poses; evidencias locales en `%TEMP%\s33\` y `%TEMP%\s33_evidencias.zip`)
+**Last updated:** 2026-12-23 - añadida S-36 (auditoría de solo lectura de la fidelidad facial del anfitrión `tuxgex2_` de MAP7 —boca y hocico— con recaptura real del original: `orig_ref.png` = fotograma real n=307 = pose 1456, no 1458; sin cambios de código ni porcentajes; pendiente de revisión y aprobación del usuario) y S-35 (descarte de caras traseras y orden por buckets de profundidad del anfitrión `tuxgex2_` en DX11; ver sección S-35; implementación + pruebas + capturas reales; sin cambios de porcentajes; el usuario ha aprobado el avance visual del anfitrión mostrado en S-35; la comparación exhaustiva de todas las poses sigue abierta). **S-36 (2026-12-23):** auditoría de solo lectura de la fidelidad facial (boca y hocico) frente al original real recapturado (`GEX3D.EXE` con nGlide 2.10 + `ffmpeg -f gdigrab`; `menu2.mkv` FFV1, 45 s, 675 fotogramas): `orig_ref.png` es píxel a píxel el fotograma real n=307 en la cara (0 px distintos en `660..760 × 200..290`; rojo brillante 10 px en `703..709 × 243..245`), que corresponde a la pose **1456** y no a 1458 (mapeo n303..n311 → 1444, 1447, 1450, 1454, 1456, 1459, 1462, 1465, 1468; paso ≈+3 fotogramas del juego por capturado); barrido de 245 poses: 1456 mejor (`acc 0,882`, MAE 5,9, IoU naranja 0,663), 1450 0,862, 1452 0,846, 1454/1453 0,842, 1457 0,828 y 1458 baja a `acc 0,766`, MAE 10,7, IoU 0,594; la «cuña roja» era en gran parte pose equivocada. Boca = 37 polígonos planos `0x05FF` sin textura ni UV (20 rojos `(172,0,0)` 351–354, 548–559, 573–576; 9 rojo oscuro `(190,54,54)` 347, 561, 564–568, 571, 572; 8 rosa `(187,95,95)` 110, 111, 348–350, 560, 569, 570); línea oscura = darkred/pink sombreados (561, 349, 347, 560, 348) superpuestos a los rojos (575, 573, 552); en 1456 ganadores 561:19, 349:17, 575:11, 347:9, 560:6, 348:4; mandíbula = grupo rígido subpartes 14–19 (16,3° constante en 1452–1462); 6 texturas del anfitrión (ojos, camisa, cuello/pajarita, cuerpo/cabeza) ajenas a boca/hocico, todas las UV `layer=0` y base `0x808080`. Capturas DX11 reales D (cámara congelada 429, 960×540 normalizadas a 1024×768, comparadas a 512×384): original n307 `R=5 r=6 d=118 o=322 other=509`; port D 1456 IoU naranja 0,608, `acc 0,884`, `R=8 r=19 d=107 o=305 other=521`; port D 1458 IoU 0,565, `acc 0,791`, `R=23 r=35 d=102 o=276 other=524`; variantes en 1456: D/C/FIFO `acc 0,882`, ascendente 0,743, B 0,734, A 0,531; capturas reales 1456 máscara rosa IoU A 0,195, B 0,366, C 0,700, D 0,710 y rojo brillante 157/115/15/14 px; cerrar mandíbula en 1458 no mejora (0,634 con 0°; 0,812 con ángulo completo). Emulación aproximada del degradado del original (512→bilineal ×2→RGB565→512) acerca `d` 107→115 y `other` 521→514; residuo de 3 px rojo brillante + ~12 px de transición en el borde de 575 atribuible a filtrado/cuantización, fase exacta/rasterizado; sin defecto de código demostrado. S-35 D correcta; corrección mínima propuesta (sin implementar, pendiente de revisión y aprobación): usar la pose 1456 (entorno 1454–1456) como referencia facial y comparar a 512×384 o con el mismo degradado; sin cambios de código, porcentajes ni SVG. Evidencias en `%TEMP%\s36\` (galería `galeria_s36.html`) y `%TEMP%\s36_evidencias.zip`. **S-35 (2026-12-22):** implementación en `actor_scene.c`/`actor_scene.h`/`scene_level.c`/`scene_level.h`/`i4_main_win32.c` del descarte `det2d` (`<0` emite, `>=0` descarta) y del orden por buckets `(z0+z1+z2)/12 + layer*2` (tabla `0xC00`, LIFO, lejos→cerca) solo para el anfitrión, con variantes A–D (`--actor-host-mode`, por defecto D); sin z-buffer global ni cambios en nivel/menú/resto de actores/materiales/animación; pose 1458: 315 emitidos / 300 descartados (290 traseras + 10 degeneradas), buckets `[153..207]`, `actor_triangles=771`; la simulación S-34 daba 316/299 por `floor ×2` (único cambio: polígono 360); D frente a `orig_ref.png`: máscara rosa IoU 0,699 (A 0,222, B 0,407, C 0,699), HOLE 100 % rosa (original 98,2 %), EXTRA 0 % rosa (original 1,9 %); suite 31 bloques, 231 727 comprobaciones, 0 fallos (`test_actor_scene` 15 253); evidencias en `%TEMP%\s35\` y `%TEMP%\s35_evidencias.zip`. **S-33 (2026-12-20):** implementación en el anfitrión `tuxgex2_` de las tres correcciones de S-32: (1) los 109 polígonos texturados usan la base real `[UV+0xC] = 0x808080` y conservan la tabla `min(2c,255)` tras Q12, retirando el tinte S-28; los 506 planos mantienen payload crudo y bypass; captura DX11 real con camisa brillante `(191,5 113,4 140,1)` frente a `(193,2 113,5 140,0)` del original; (2) retirada la escala 3/4 sin respaldo, caja 446–451 px de alto (+3/+4 % sobre ~433 px del original); (3) reproductor original por subpartes con datos reales de `MAP7.DFX` (tabla de seno, 40 padres, 8 clips idle, planificación BP 0–3224 y bucle idle extrapolado desde 3225), matemática Q12 con redondeo floor, jerarquía `Mw`/`Pw` y capturas DX11 que cubren los 8 slots idle; 443 idéntico a F2 428 (0 px), 428 vs 429 solo cambia el anfitrión y las llamas, 1458 reproduce la pose de `orig_ref.png`; suite completa 31 bloques, 219 637 comprobaciones, 0 fallos; sin cambios de porcentajes; avance visual aprobado por el usuario en las capturas revisadas; quedan diferencias residuales y validación de más poses; evidencias locales en `%TEMP%\s33\` y `%TEMP%\s33_evidencias.zip`)
+
+### S-36: auditoría de fidelidad facial del anfitrión `tuxgex2_` (boca y hocico) en DX11 (2026-12-23, solo investigación)
+
+Detalle completo en
+[`docs/reports/scene/S36_HOST_ACTOR_FACIAL_MOUTH_FIDELITY_AUDIT.md`](docs/reports/scene/S36_HOST_ACTOR_FACIAL_MOUTH_FIDELITY_AUDIT.md).
+
+**Qué se hizo.** Auditoría de solo lectura de la boca (línea oscura fina con
+pequeño punto rojo) y el contorno del hocico del anfitrión `tuxgex2_` de MAP7 en
+DX11 frente al original, para identificar la causa de la «cuña roja grande» de
+la comparación en pose 1458 y documentar la corrección mínima si se demostrara.
+Sin cambios de código, geometría, texturas, UV, materiales, iluminación,
+animación, culling/buckets ni porcentajes. La suite de S-35 (31 bloques,
+231 727 comprobaciones, 0 fallos) no se modificó ni reejecutó.
+
+**Recaptura real y pose.** Se ejecutó el original `GEX3D.EXE` (MD5
+`3198350EB398DB9A64771842D7781B4B`) con nGlide 2.10 y se grabó el escritorio
+con `ffmpeg -f gdigrab` a 15 fps, 1024×768. `menu2.mkv` (FFV1 sin pérdida,
+45 s, 675 fotogramas) contiene el ciclo completo (≈14,4 s; gesto de oler la flor
+repetido en n=307, 523 y 656). `orig_ref.png` es **píxel a píxel n=307** en la
+cara `660..760 × 200..290` (0 px distintos, MAE 0,00; rojo brillante 10 px en
+ambos, caja `703..709 × 243..245`). El mapeo por máscara naranja a 512×384 de
+n303..n311 frente a las poses 1440..1468 da n303→1444, n304→1447, n305→1450,
+n306→1454, **n307→1456**, n308→1459, n309→1462, n310→1465, n311→1468/1440
+(paso ≈+3 fotogramas del juego por capturado; IoU 0,687 en n307→1456). El
+barrido de 245 poses frente a `orig_ref.png` da mejor resultado en **1456**
+(`acc 0,882`, `MAE 5,9`, IoU 0,663), seguido de 1450 (0,862), 1452 (0,846),
+1454/1453 (0,842) y 1457 (0,828); **1458** baja a `acc 0,766`, `MAE 10,7`,
+IoU 0,594. La «cuña roja» era en gran parte pose equivocada.
+
+**Geometría, materiales y texturas.** La boca son 37 polígonos planos `0x05FF`
+sin textura ni UV: 20 rojos `(172,0,0)` (351–354, 548–559, 573–576; tramo
+visible 575, 573, 552), 9 rojo oscuro `(190,54,54)` (347, 561, 564–568, 571,
+572) y 8 rosa `(187,95,95)` (110, 111, 348–350, 560, 569, 570). La línea oscura
+es la superposición de darkred/pink sombreados (561, 349, 347, 560, 348) sobre
+los rojos; el punto rojo es la parte descubierta de 575/573/552. En 1456 los
+ganadores son 561:19, 349:17, 575:11, 347:9, 560:6 y 348:4; 575 solapa con 561
+6,12 px² a 512. La mandíbula (subpartes 14–19) es un grupo rígido con 16,3°
+constante en 1452–1462. Las 6 texturas (T441/T444/T446 ojos 16×16; T463 camisa
+32×32; T465 cuello/pajarita 32×32; T319 4×4 en 92 polígonos) no se usan en
+boca ni hocico; todas las UV `layer=0` y base `0x808080`. No hay pérdida de
+geometría, UV, color ni animación.
+
+**Capturas DX11 reales y comparación.** Capturas D con cámara congelada 429 y
+`--actor-frame` 1444..1468 (960×540 normalizadas a 1024×768 y reducidas a
+512×384), caja de boca `330..370 × 108..132`: original n307 `R=5, r=6, d=118,
+o=322, other=509`; port 1456 IoU naranja 0,608, `acc 0,884`, `R=8, r=19,
+d=107, o=305, other=521`; port 1458 IoU 0,565, `acc 0,791`, `R=23, r=35,
+d=102, o=276, other=524`. Variantes simuladas en 1456: D/C/FIFO `acc 0,882`;
+orden ascendente 0,743; B 0,734; A 0,531; en capturas reales 1456 máscara rosa
+IoU A 0,195, B 0,366, C 0,700, D 0,710 y rojo brillante 157/115/15/14 px. Cerrar
+la mandíbula en 1458 no mejora la pose (0°: 0,634; ángulo completo: 0,812). La
+emulación aproximada del degradado del original (512→bilineal ×2→RGB565→512)
+acerca `d` 107→115 (original 118) y `other` 521→514 (original 509); el residuo
+queda en 3 px de rojo brillante y ~12 px de transición en el borde de 575,
+atribuible a filtrado/cuantización, fase exacta y rasterizado. D de S-35 es
+correcta y no hay defecto de código demostrado.
+
+**Corrección mínima propuesta (sin implementar).** Ninguna en renderer,
+geometría, texturas, UV, materiales, iluminación, animación o buckets: usar la
+pose **1456** (entorno 1454–1456) como referencia facial en lugar de 1458 y
+comparar a 512×384 o con el mismo degradado en ambas imágenes. Queda pendiente
+de revisión y aprobación del usuario antes de modificar documentación
+normativa, pruebas o scripts de captura. Evidencias en `%TEMP%\s36\` (galería
+`galeria_s36.html`) y `%TEMP%\s36_evidencias.zip`; sin cambios de porcentajes
+(MAP7 10/15 = 67 %, barra principal 10 % = 1/10).
 
 ### S-35: descarte de caras traseras y orden por buckets de profundidad del anfitrión `tuxgex2_` en DX11 (2026-12-22, renderer)
 

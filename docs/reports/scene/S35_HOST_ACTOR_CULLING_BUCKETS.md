@@ -1,4 +1,11 @@
-# S-35 — Descarte de caras traseras y orden por buckets de profundidad del anfitrión `tuxgex2_` en DX11
+# S-35 - Descarte de caras traseras y orden por buckets de profundidad del anfitrión `tuxgex2_` en DX11
+
+> **Nota de S-36 (2026-12-23):** la auditoría de fidelidad facial
+> [`S36_HOST_ACTOR_FACIAL_MOUTH_FIDELITY_AUDIT.md`](S36_HOST_ACTOR_FACIAL_MOUTH_FIDELITY_AUDIT.md)
+> rectifica la pose de referencia: `orig_ref.png` es el fotograma real n=307 y
+> corresponde a la pose **1456**, no a 1458. Las métricas de este informe se
+> tomaron en 1458 (pose posterior del giro); la emisión D aquí implementada
+> sigue siendo correcta y no se modifica.
 
 **Fecha:** 2026-12-22
 **Rama:** `dev/gex`
